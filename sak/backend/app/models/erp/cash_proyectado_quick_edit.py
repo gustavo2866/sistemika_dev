@@ -88,7 +88,8 @@ def get_projection_quick_edit(
         "cuenta_cash_id": account_id,
         "cuenta_cash_nombre": account.descripcion,
         "metodo_proyeccion_id": account.id_metodo_proyeccion,
-        "cuenta_cash_referencia_id": account.cuenta_cash_referencia_id,
+        "cuenta_cash_referencia_id": account.cuentas_cash_referencia_ids[0] if len(account.cuentas_cash_referencia_ids) == 1 else None,
+        "cuentas_cash_referencia_ids": account.cuentas_cash_referencia_ids,
         "porcentaje": float(account.porcentaje) if account.porcentaje is not None else None,
         "anio": horizon.start.year,
         "tipo_calculo": method_values["tipo_calculo"],
@@ -175,6 +176,7 @@ def calculate_projection_quick_edit(
                     "factor": float(calculation.factor),
                     "tipo_calculo": calculation.tipo_calculo,
                     "cuenta_cash_referencia_id": calculation.cuenta_cash_referencia_id,
+                    "cuentas_cash_referencia_ids": list(calculation.cuentas_cash_referencia_ids),
                     "valor_base": float(calculation.base_value),
                     "valores_base": [
                         {
@@ -182,6 +184,7 @@ def calculate_projection_quick_edit(
                             "estado_periodo": base.period_status,
                             "origen": base.source,
                             "valor": float(base.value),
+                            "cuenta_cash_id": base.cash_account_id,
                         }
                         for base in calculation.base_values
                     ],
@@ -207,7 +210,10 @@ def save_projection_quick_edit(
     calculate: bool = False,
 ) -> dict[str, int | str | None]:
     account = _editable_account(session, account_id)
-    from app.services.cash_projection_configuration import lock_projection_configuration, validate_cash_dependencies
+    from app.services.cash_projection_configuration import (
+        lock_projection_configuration, validate_cash_dependencies,
+        set_relational_configuration, clear_relational_configuration,
+    )
     lock_projection_configuration(session)
     horizon = get_projection_horizon(session)
     start = _reference_start(reference_from, horizon.start)
@@ -250,18 +256,16 @@ def save_projection_quick_edit(
     try:
         session.refresh(account)
         method_values = projection_method_values(session, account_id, projection_method_id)
-        previous_configuration = (account.id_metodo_proyeccion, account.cuenta_cash_referencia_id, account.porcentaje)
+        previous_configuration = (account.id_metodo_proyeccion, account.cuentas_cash_referencia_ids, account.porcentaje)
         if projection_method_id is not None:
             account.id_metodo_proyeccion = projection_method_id
         if method_values["tipo_calculo"] == "RELACIONAL" and relational_values is not None:
-            account.cuenta_cash_referencia_id = relational_values.get("cuenta_cash_referencia_id")
-            account.porcentaje = relational_values.get("porcentaje")
+            set_relational_configuration(account, relational_values)
         elif method_values["tipo_calculo"] != "RELACIONAL":
-            account.cuenta_cash_referencia_id = None
-            account.porcentaje = None
+            clear_relational_configuration(account)
         with session.no_autoflush:
             validate_cash_dependencies(session)
-        if previous_configuration != (account.id_metodo_proyeccion, account.cuenta_cash_referencia_id, account.porcentaje):
+        if previous_configuration != (account.id_metodo_proyeccion, account.cuentas_cash_referencia_ids, account.porcentaje):
             account.updated_at = now
             account.version = int(account.version or 0) + 1
             session.add(account)

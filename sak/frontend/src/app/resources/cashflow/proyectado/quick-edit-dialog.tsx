@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import {
   Select,
@@ -60,6 +61,7 @@ type ProjectionQuickEditResponse = CashProjectionHorizon & {
   cuenta_cash_id: number;
   cuenta_cash_nombre: string;
   metodo_proyeccion_id?: number | null;
+  cuentas_cash_referencia_ids?: number[];
   cuenta_cash_referencia_id?: number | null;
   porcentaje?: number | null;
   anio: number;
@@ -84,7 +86,7 @@ type ProjectionFormState = {
   committedValues: Record<string, string>;
   descriptions: Record<string, string>;
   selectedMethodId: string;
-  referenceAccountId: string;
+  referenceAccountIds: string[];
   relationalFactor: string;
   periodFrom: string;
 };
@@ -107,7 +109,7 @@ const restoreProjectionDraft = (draft: ProjectionDraft, latest: ProjectionFormSt
     committedValues: merge(draft.form.committedValues, draft.initial.committedValues, latest.committedValues),
     descriptions: merge(draft.form.descriptions, draft.initial.descriptions, latest.descriptions),
     selectedMethodId: draft.form.selectedMethodId !== draft.initial.selectedMethodId ? draft.form.selectedMethodId : latest.selectedMethodId,
-    referenceAccountId: draft.form.referenceAccountId !== draft.initial.referenceAccountId ? draft.form.referenceAccountId : latest.referenceAccountId,
+    referenceAccountIds: JSON.stringify(draft.form.referenceAccountIds) !== JSON.stringify(draft.initial.referenceAccountIds) ? draft.form.referenceAccountIds : latest.referenceAccountIds,
     relationalFactor: draft.form.relationalFactor !== draft.initial.relationalFactor ? draft.form.relationalFactor : latest.relationalFactor,
     periodFrom: draft.form.periodFrom !== draft.initial.periodFrom ? draft.form.periodFrom : latest.periodFrom,
   };
@@ -122,7 +124,7 @@ const projectionFormState = (data: ProjectionQuickEditResponse): ProjectionFormS
   committedValues: Object.fromEntries(data.values.map((item) => [item.periodo, (Number(item.importe_comprometido || 0) / MILLION).toFixed(2)])),
   descriptions: Object.fromEntries(data.values.map((item) => [item.periodo, item.descripcion ?? ""])),
   selectedMethodId: data.metodo_proyeccion_id == null ? "" : String(data.metodo_proyeccion_id),
-  referenceAccountId: data.cuenta_cash_referencia_id == null ? "" : String(data.cuenta_cash_referencia_id),
+  referenceAccountIds: (data.cuentas_cash_referencia_ids ?? (data.cuenta_cash_referencia_id == null ? [] : [data.cuenta_cash_referencia_id])).map(String),
   relationalFactor: data.porcentaje == null ? "" : String(data.porcentaje),
   periodFrom: data.proyeccion_desde.slice(0, 7),
 });
@@ -184,7 +186,8 @@ export const CashProjectionQuickEditDialog = ({
   const [calculating, setCalculating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [selectedMethodId, setSelectedMethodId] = useState("");
-  const [referenceAccountId, setReferenceAccountId] = useState("");
+  const [referenceAccountIds, setReferenceAccountIds] = useState<string[]>([]);
+  const [referenceSearch, setReferenceSearch] = useState("");
   const [relationalFactor, setRelationalFactor] = useState("");
   const [periodFrom, setPeriodFrom] = useState("");
   const [historicalSaveConfirmOpen, setHistoricalSaveConfirmOpen] = useState(false);
@@ -196,7 +199,7 @@ export const CashProjectionQuickEditDialog = ({
   const dirtyRef = useRef(false);
   const currentForm: ProjectionFormState = {
     values, projectionOrigins, pendingValues, committedValues, descriptions,
-    selectedMethodId, referenceAccountId, relationalFactor, periodFrom,
+    selectedMethodId, referenceAccountIds, relationalFactor, periodFrom,
   };
   const hasUnsavedChanges = initialForm !== null && JSON.stringify(currentForm) !== JSON.stringify(initialForm);
   useEffect(() => { dirtyRef.current = hasUnsavedChanges; }, [hasUnsavedChanges]);
@@ -248,7 +251,7 @@ export const CashProjectionQuickEditDialog = ({
   const canEditMethod = Boolean(selectedMethodId) && selectedBase === "HISTORICO"
     && !methodsQuery.isLoading && !methodsQuery.error;
   const parsedFactor = Number(relationalFactor.trim().replace(",", "."));
-  const validRelational = !isRelational || (Boolean(referenceAccountId) && relationalFactor.trim() !== "" && Number.isFinite(parsedFactor));
+  const validRelational = !isRelational || (referenceAccountIds.length > 0 && relationalFactor.trim() !== "" && Number.isFinite(parsedFactor));
   const accountsQuery = useGetList<ErpCashCuenta>("erp/cash/cuentas", {
     pagination: { page: 1, perPage: 1000 }, sort: { field: "descripcion", order: "ASC" }, filter: {},
   }, { enabled: open && isRelational });
@@ -321,7 +324,7 @@ export const CashProjectionQuickEditDialog = ({
     setCommittedValues(form.committedValues);
     setDescriptions(form.descriptions);
     setSelectedMethodId(form.selectedMethodId);
-    setReferenceAccountId(form.referenceAccountId);
+    setReferenceAccountIds(form.referenceAccountIds);
     setRelationalFactor(form.relationalFactor);
     setPeriodFrom(form.periodFrom);
     setInitialForm(initial);
@@ -475,7 +478,7 @@ export const CashProjectionQuickEditDialog = ({
           values: parsedValues,
           periodo_referencia: `${periodFrom}-01`,
           confirmar_historico: historicalConfirmed,
-          ...(isRelational ? { cuenta_cash_referencia_id: Number(referenceAccountId), porcentaje: relationalFactor.trim().replace(",", ".") } : {}),
+          ...(isRelational ? { cuentas_cash_referencia_ids: referenceAccountIds.map(Number), porcentaje: relationalFactor.trim().replace(",", ".") } : {}),
           metodo_proyeccion_id: methodChanged && selectedMethodId
             ? Number(selectedMethodId)
             : null,
@@ -493,7 +496,7 @@ export const CashProjectionQuickEditDialog = ({
         setCommittedValues(form.committedValues);
         setDescriptions(form.descriptions);
         setSelectedMethodId(form.selectedMethodId);
-        setReferenceAccountId(form.referenceAccountId);
+        setReferenceAccountIds(form.referenceAccountIds);
         setRelationalFactor(form.relationalFactor);
         setPeriodFrom(form.periodFrom);
         setInitialForm(form);
@@ -884,29 +887,43 @@ export const CashProjectionQuickEditDialog = ({
             </Button>
             {isRelational && <div role="group" aria-label="Relación de cuenta Cash por factor porcentual" className="grid min-w-0 flex-1 basis-64 gap-0.5">
               <div className="grid grid-cols-[minmax(0,1fr)_12px_56px] gap-1 px-1 text-[9px] font-medium text-violet-800 dark:text-violet-200">
-                <label htmlFor="projection-reference">Cuenta Cash *</label>
+                <label htmlFor="projection-reference">Cuentas Cash * (se suman)</label>
                 <span aria-hidden="true" />
                 <label htmlFor="projection-factor">Factor (%) *</label>
               </div>
               <div className="grid h-7 grid-cols-[minmax(0,1fr)_12px_56px] items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-1 shadow-sm dark:border-violet-800 dark:bg-violet-950/50">
-                <Select value={referenceAccountId} onValueChange={setReferenceAccountId} disabled={saving || calculating || accountsQuery.isLoading}>
-                  <SelectTrigger id="projection-reference" size="sm" style={{ height: 24, paddingBlock: 0 }} className="min-w-0 w-full gap-1 overflow-hidden rounded-md border-violet-200 bg-white/90 px-1.5 text-[10px] shadow-none focus-visible:ring-violet-500 dark:border-violet-800 dark:bg-slate-950 [&_svg]:size-3" aria-required="true"
-                    title={(accountsQuery.data ?? []).find((account) => String(account.id) === referenceAccountId)?.descripcion}>
-                    <span className="min-w-0 flex-1 truncate text-left">
-                      <SelectValue placeholder="Seleccionar cuenta" />
-                    </span>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(accountsQuery.data ?? []).filter((account) => String(account.id) !== String(cuentaCashId)).map((account) => (
-                      <SelectItem key={account.id} value={String(account.id)} className="text-[11px]">{account.descripcion}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button id="projection-reference" type="button" variant="outline"
+                      disabled={saving || calculating || accountsQuery.isLoading}
+                      className="h-6 min-w-0 justify-start truncate px-1.5 text-[10px]"
+                      title={(accountsQuery.data ?? []).filter((account) => referenceAccountIds.includes(String(account.id))).map((account) => account.descripcion).join(" + ")}>
+                      <span className="truncate">{referenceAccountIds.length === 0 ? "Seleccionar cuentas" : referenceAccountIds.length === 1
+                        ? (accountsQuery.data ?? []).find((account) => String(account.id) === referenceAccountIds[0])?.descripcion ?? "1 cuenta seleccionada"
+                        : `${referenceAccountIds.length} cuentas seleccionadas`}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-96 max-w-[85vw]">
+                    <Input aria-label="Buscar cuentas Cash" placeholder="Buscar cuentas…" value={referenceSearch}
+                      onChange={(event) => setReferenceSearch(event.target.value)} onKeyDown={(event) => event.stopPropagation()} className="mb-1 h-8" />
+                    <div className="max-h-64 overflow-y-auto">
+                      {(accountsQuery.data ?? []).filter((account) => String(account.id) !== String(cuentaCashId)
+                        && account.descripcion.toLocaleLowerCase().includes(referenceSearch.toLocaleLowerCase())).map((account) => (
+                        <DropdownMenuCheckboxItem key={account.id} checked={referenceAccountIds.includes(String(account.id))}
+                          onSelect={(event) => event.preventDefault()}
+                          onCheckedChange={(checked) => setReferenceAccountIds((current) => checked
+                            ? [...current, String(account.id)] : current.filter((id) => id !== String(account.id)))} className="text-[11px]">
+                          {account.descripcion}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </div>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <span aria-hidden="true" className="text-center text-xs font-semibold text-violet-600 dark:text-violet-300">×</span>
                 <Input id="projection-factor" type="text" inputMode="decimal" required aria-required="true"
                   value={relationalFactor} onChange={(event) => setRelationalFactor(event.target.value)}
                   disabled={saving || calculating} className="h-6 rounded-md border-violet-200 bg-white/90 px-1.5 text-right text-[10px] shadow-none focus-visible:ring-violet-500 md:text-[10px] dark:border-violet-800 dark:bg-slate-950"
-                  placeholder="Ej. 5" title="5 equivale al 5 % del proyectado de la cuenta Cash" />
+                  placeholder="Ej. 5" title="5 equivale al 5 % de la suma de los proyectados de las cuentas Cash" />
               </div>
             </div>}
           </div>

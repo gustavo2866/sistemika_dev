@@ -13,6 +13,7 @@ from app.models.erp.cash_cuenta import ErpCashCuenta
 from app.models.metodo_proyeccion import MetodoProyeccion, MetodoProyeccionDetalle
 from app.services.cash_projection_configuration import (
     lock_projection_configuration, validate_cash_dependencies, validate_method_rules,
+    clear_relational_configuration,
 )
 
 
@@ -44,8 +45,7 @@ class MetodoProyeccionCRUD(NestedCRUD):
             self._sync_nested_relations(session, obj, nested, is_create=existing is None)
             if kind != "RELACIONAL":
                 for account in session.exec(select(ErpCashCuenta).where(ErpCashCuenta.id_metodo_proyeccion == obj.id)).all():
-                    account.cuenta_cash_referencia_id = None
-                    account.porcentaje = None
+                    clear_relational_configuration(account)
             session.flush()
             validate_cash_dependencies(session)
             session.commit()

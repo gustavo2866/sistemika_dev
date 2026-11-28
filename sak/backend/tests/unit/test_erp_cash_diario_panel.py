@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -12,6 +12,7 @@ from app.models.erp.cash_diario_panel import (
     build_month_ranges,
     get_cash_panel,
     get_cash_panel_detail,
+    get_cash_dollar_rates,
 )
 from app.models.erp.cash_saldo import ErpCashSaldo
 from app.models.erp.cash_map import ErpCashMap
@@ -122,6 +123,96 @@ def test_month_ranges_genera_12_columnas_y_cruza_el_anio():
     }
 
 
+def test_cotizacion_dolar_usa_mes_o_ultimo_anterior_incluso_fuera_del_panel(db_session):
+    db_session.add_all([
+        ErpCashPeriodo(fecha_periodo=date(2025, 11, 1), cotizacion_dolar=900),
+        ErpCashPeriodo(fecha_periodo=date(2025, 12, 1)),
+        ErpCashPeriodo(fecha_periodo=date(2026, 2, 1), cotizacion_dolar=1100),
+        ErpCashPeriodo(fecha_periodo=date(2026, 3, 1), cotizacion_dolar=1200,
+            deleted_at=datetime.now(timezone.utc)),
+        ErpCashPeriodo(fecha_periodo=date(2027, 1, 1), cotizacion_dolar=2000),
+    ])
+    db_session.commit()
+    rates = get_cash_dollar_rates(db_session, build_month_ranges(2026, 1, 4))
+    assert rates["2026-01"] == {"valor": Decimal("900"), "periodo": "2025-11"}
+    assert rates["2026-02"] == {"valor": Decimal("1100"), "periodo": "2026-02"}
+    assert rates["2026-03"] == rates["2026-02"]
+    assert rates["2026-04"] == rates["2026-02"]
+
+
+def test_cotizacion_dolar_no_toma_valores_futuros(db_session):
+    db_session.add(ErpCashPeriodo(fecha_periodo=date(2026, 2, 1), cotizacion_dolar=1500))
+    db_session.commit()
+    rates = get_cash_dollar_rates(db_session, build_month_ranges(2026, 1, 3))
+    assert rates["2026-01"] == {"valor": None, "periodo": None}
+    assert rates["2026-02"]["valor"] == 1500
+    assert rates["2026-03"]["valor"] == 1500
+
+
+def test_saldos_usd_convierte_tres_saldos_y_totales_con_cotizacion_de_cada_mes():
+    months = build_month_ranges(2026, 1, 3)
+    rows = [SimpleNamespace(periodo_anio=2026, periodo_mes=month, cuenta_codigo=account,
+        saldo_anterior=Decimal(previous), saldo_periodo=Decimal(movement), saldo_acumulado=Decimal(final))
+        for month, account, previous, movement, final in [
+            (1, 100, "1000", "-100", "900"), (2, 100, "900", "200", "1100"),
+            (1, 200, "1000", "0", "1000"), (1, 300, "10", "0", "10")]]
+    balances = build_cash_balance_totals(rows, months, account_currencies={100: "USD", 200: "ARS", 300: "EUR"},
+        dollar_rates={"2026-01": {"valor": Decimal("100")}, "2026-02": {"valor": Decimal("200")}})
+    usd, ars, eur = balances["accounts"]
+    assert usd["saldos_usd"]["saldo_anterior"]["2026-01"] == 10
+    assert usd["saldos_usd"]["saldo_periodo"]["2026-01"] == -1
+    assert usd["saldos_usd"]["saldo_final"]["2026-01"] == 9
+    assert usd["saldos_usd"]["saldo_anterior"]["2026-02"] == 4.5
+    assert usd["saldos_usd"]["saldo_periodo"]["2026-02"] == 1
+    assert usd["saldos_usd"]["saldo_final"]["2026-02"] == 5.5
+    assert usd["saldos_usd"]["saldo_final"]["2026-03"] is None  # Sin saldos reales.
+    assert usd["totales_usd"] == {"saldo_anterior": 10, "saldo_periodo": 0, "saldo_final": 5.5}
+    assert "saldos_usd" not in ars
+    assert "saldos_usd" not in eur
+    assert balances["saldo_final"]["2026-01"] == 1910  # Los pesos no cambian.
+
+
+@pytest.mark.parametrize("rate,expected", [(None, None), (Decimal("3"), 0.33), (Decimal("100"), 0.01)])
+def test_saldos_usd_sin_cotizacion_y_redondeo(rate, expected):
+    balances = build_cash_balance_totals([SimpleNamespace(periodo_anio=2026, periodo_mes=1, cuenta_codigo=100,
+        saldo_anterior=Decimal("1"), saldo_periodo=Decimal("0"), saldo_acumulado=Decimal("1"))],
+        build_month_ranges(2026, 1, 1), account_currencies={100: "USD"},
+        dollar_rates={"2026-01": {"valor": rate}})
+    usd = balances["accounts"][0]
+    assert usd["saldos_usd"]["saldo_final"]["2026-01"] == expected
+    assert usd["totales_usd"]["saldo_final"] == expected
+    assert usd["saldos_usd"]["saldo_periodo"]["2026-01"] == (0 if rate else None)
+
+
+def test_panel_integra_moneda_usd_del_mapeo_y_cotizacion_anterior(db_session):
+    fondo = ErpCashCuenta(descripcion="FONDO USD")
+    db_session.add(fondo)
+    db_session.flush()
+    db_session.add_all([
+        ErpCashMap(nro_cta=100, moneda=" usd ", map_debe_id=fondo.id, map_haber_id=fondo.id),
+        ErpCashMap(nro_cta=200, moneda="ARS", map_debe_id=fondo.id, map_haber_id=fondo.id),
+        ErpCashPeriodo(fecha_periodo=date(2025, 12, 1), cotizacion_dolar=1000),
+        ErpCashPeriodo(fecha_periodo=date(2026, 1, 1), estado="CERRADO"),
+        ErpCashPeriodo(fecha_periodo=date(2026, 2, 1), estado="CERRADO", cotizacion_dolar=1200),
+    ])
+    for month in (1, 2):
+        for account in (100, 200):
+            db_session.add(ErpCashSaldo(source_id=month * 1000 + account, empresa_id=1,
+                periodo_anio=2026, periodo_mes=month, nivel="subcuenta", cuenta_codigo=account,
+                saldo_anterior=100000, saldo_periodo=-10000, saldo_acumulado=90000))
+    db_session.commit()
+    panel = get_cash_panel(db_session, "2026-01")
+    usd, ars = panel["balances"]["accounts"]
+    assert panel["cotizaciones_dolar"]["2026-01"] == {"valor": 1000, "periodo": "2025-12"}
+    assert panel["cotizaciones_dolar"]["2026-02"] == {"valor": 1200, "periodo": "2026-02"}
+    assert usd["moneda"] == "USD"
+    assert usd["saldos_usd"]["saldo_final"]["2026-01"] == 90
+    assert usd["saldos_usd"]["saldo_final"]["2026-02"] == 75
+    assert ars["moneda"] == "ARS"
+    assert "saldos_usd" not in ars
+    assert panel["balances"]["saldo_final"]["2026-01"] == 180000
+
+
 def test_cash_panel_incorpora_proyectado_por_grupo_y_cuenta():
     rows = [
         (
@@ -223,6 +314,32 @@ def test_saldos_proyectados_se_calculan_solo_para_periodos_abiertos():
     assert result["saldo_periodo"]["2026-03"] == 25.0
     assert result["saldo_final"]["2026-03"] == 185.0
     assert result["projected_months"] == ["2026-02", "2026-03"]
+    assert result["real"]["saldo_final"]["2026-01"] == 120
+    assert result["real"]["saldo_final"]["2026-02"] == 0
+    assert result["presup"]["saldo_anterior"]["2026-02"] == 120
+    assert result["presup"]["saldo_periodo"]["2026-02"] == 40
+    assert result["presup"]["saldo_final"]["2026-03"] == 185
+
+
+@pytest.mark.parametrize("state", ["CERRADO", "EN_CIERRE", "ABIERTO"])
+def test_saldos_separan_real_y_presupuesto_y_conservan_valor_operativo(state):
+    panel = build_cash_panel([], anio=2026, mes=1, projected_rows=[
+        SimpleNamespace(cuenta_cash_id=1, cuenta_cash_nombre="Ingresos", cuenta_cash_tipo="Ingreso",
+            fecha_periodo=date(2026, 1, 1), importe=Decimal("80")),
+        SimpleNamespace(cuenta_cash_id=2, cuenta_cash_nombre="Egresos", cuenta_cash_tipo="Egreso",
+            fecha_periodo=date(2026, 1, 1), importe=Decimal("-30")),
+    ])
+    balances = build_cash_balance_totals([SimpleNamespace(periodo_anio=2026, periodo_mes=1,
+        cuenta_codigo=100, saldo_anterior=Decimal("100"), saldo_periodo=Decimal("20"),
+        saldo_acumulado=Decimal("120"))], panel["months"])
+    result = apply_projected_balance_totals(panel, balances, {"2026-01": state}, opening_balance=100)
+    assert result["real"]["saldo_anterior"]["2026-01"] == 100
+    assert result["real"]["saldo_periodo"]["2026-01"] == 20
+    assert result["real"]["saldo_final"]["2026-01"] == 120
+    assert result["presup"]["saldo_anterior"]["2026-01"] == 100
+    assert result["presup"]["saldo_periodo"]["2026-01"] == 50
+    assert result["presup"]["saldo_final"]["2026-01"] == 150
+    assert result["saldo_final"]["2026-01"] == (150 if state == "ABIERTO" else 120)
 
 
 def test_cash_balance_totals_acumula_saldos_subcuenta_por_mes():

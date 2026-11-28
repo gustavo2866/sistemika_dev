@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
 from sqlmodel import Session
 
 from app.core.generic_crud import GenericCRUD
@@ -86,9 +86,14 @@ class ProjectionQuickEditPayload(BaseModel):
     values: list[ProjectionQuickEditValue] = Field(min_length=1)
     metodo_proyeccion_id: int | None = Field(default=None, gt=0)
     cuenta_cash_referencia_id: int | None = Field(default=None, gt=0)
+    cuentas_cash_referencia_ids: list[StrictInt] | None = None
     porcentaje: Decimal | None = Field(default=None, max_digits=12, decimal_places=6)
     periodo_referencia: date | None = None
     confirmar_historico: StrictBool = False
+
+    def relational_values(self) -> dict | None:
+        keys = {"cuenta_cash_referencia_id", "cuentas_cash_referencia_ids", "porcentaje"} & self.model_fields_set
+        return {key: getattr(self, key) for key in keys} if keys else None
 
 
 def _quick_edit_year(value: int) -> int:
@@ -141,8 +146,7 @@ def update_erp_cash_projection_quick_edit(
             committed_values,
             pending_values,
             {item.periodo: item.origen_proyectado for item in payload.values},
-            {"cuenta_cash_referencia_id": payload.cuenta_cash_referencia_id, "porcentaje": payload.porcentaje}
-            if {"cuenta_cash_referencia_id", "porcentaje"} & payload.model_fields_set else None,
+            payload.relational_values(),
             reference_from=payload.periodo_referencia,
             historical_confirmed=payload.confirmar_historico,
             calculate=calcular,
@@ -161,6 +165,7 @@ def calculate_erp_cash_projection_quick_edit(
     periodo_desde: date | None = Query(default=None),
     periodo_hasta: date | None = Query(default=None),
     cuenta_cash_referencia_id: int | None = Query(default=None, gt=0),
+    cuentas_cash_referencia_ids: list[int] | None = Query(default=None),
     porcentaje: Decimal | None = Query(default=None, max_digits=12, decimal_places=6),
     session: Session = Depends(get_session),
     payload: ProjectionQuickEditPayload | None = None,
@@ -168,6 +173,14 @@ def calculate_erp_cash_projection_quick_edit(
     preview = {item.periodo: (item.importe_proyectado, item.origen_proyectado) for item in payload.values} if payload else None
     if payload and len(preview) != len(payload.values):
         raise HTTPException(status_code=400, detail="Hay períodos duplicados")
+    relational = {}
+    if cuentas_cash_referencia_ids is not None:
+        relational["cuentas_cash_referencia_ids"] = cuentas_cash_referencia_ids
+    elif cuenta_cash_referencia_id is not None:
+        relational["cuenta_cash_referencia_id"] = cuenta_cash_referencia_id
+    if porcentaje is not None:
+        relational["porcentaje"] = porcentaje
+    body_relational = payload.relational_values() if payload else None
     try:
         return calculate_projection_quick_edit(
             session,
@@ -176,8 +189,7 @@ def calculate_erp_cash_projection_quick_edit(
             metodo_proyeccion_id,
             periodo_desde,
             periodo_hasta,
-            {"cuenta_cash_referencia_id": cuenta_cash_referencia_id, "porcentaje": porcentaje}
-            if cuenta_cash_referencia_id is not None or porcentaje is not None else None,
+            body_relational if body_relational is not None else relational or None,
             preview_values=preview,
             reference_from=payload.periodo_referencia if payload else None,
         )

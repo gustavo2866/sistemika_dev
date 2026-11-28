@@ -18,6 +18,7 @@ export type ErpCashCuenta = {
   tipo?: ErpCashCuentaTipo | null;
   id_metodo_proyeccion?: number | string | null;
   cuenta_cash_referencia_id?: number | string | null;
+  cuentas_cash_referencia_ids?: number[];
   porcentaje?: number | string | null;
   version?: number | string | null;
 };
@@ -47,13 +48,14 @@ export const erpCashCuentaSchema = z.object({
   descripcion: z.string().trim().min(1).max(255),
   tipo: optionalTipo,
   id_metodo_proyeccion: optionalMetodoProyeccionId,
-  cuenta_cash_referencia_id: optionalMetodoProyeccionId,
+  cuentas_cash_referencia_ids: z.array(z.coerce.number().int().positive()).default([]),
   porcentaje: z.preprocess((value) => value === "" || value == null ? undefined : value, z.coerce.number().finite().optional()),
   tipo_calculo_metodo: z.string().optional(),
   version: optionalVersion,
 }).superRefine((values, ctx) => {
   if (values.tipo_calculo_metodo === "RELACIONAL") {
-    if (!values.cuenta_cash_referencia_id) ctx.addIssue({ code: "custom", message: "La cuenta de referencia es obligatoria", path: ["cuenta_cash_referencia_id"] });
+    if (!values.cuentas_cash_referencia_ids.length) ctx.addIssue({ code: "custom", message: "Seleccioná al menos una cuenta de referencia", path: ["cuentas_cash_referencia_ids"] });
+    if (new Set(values.cuentas_cash_referencia_ids).size !== values.cuentas_cash_referencia_ids.length) ctx.addIssue({ code: "custom", message: "Las cuentas no pueden repetirse", path: ["cuentas_cash_referencia_ids"] });
     if (values.porcentaje == null) ctx.addIssue({ code: "custom", message: "El porcentaje es obligatorio", path: ["porcentaje"] });
   }
 });
@@ -74,7 +76,7 @@ export const normalizeErpCashCuentaPayload = (data: Partial<ErpCashCuentaFormVal
       data.id_metodo_proyeccion == null || String(data.id_metodo_proyeccion).trim() === ""
         ? null
         : Number(data.id_metodo_proyeccion),
-    cuenta_cash_referencia_id: data.tipo_calculo_metodo === "RELACIONAL" ? data.cuenta_cash_referencia_id ?? null : null,
+    cuentas_cash_referencia_ids: data.tipo_calculo_metodo === "RELACIONAL" ? data.cuentas_cash_referencia_ids ?? [] : [],
     porcentaje: data.tipo_calculo_metodo === "RELACIONAL" ? data.porcentaje ?? null : null,
   };
   if (data.version != null) payload.version = Number(data.version);

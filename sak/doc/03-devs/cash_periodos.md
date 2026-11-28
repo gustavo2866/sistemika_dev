@@ -23,6 +23,31 @@ signo contable (Debe + Haber). El total de movimientos corresponde al cambio
 del mes, que sumado al saldo anterior explica el saldo final. Los meses
 proyectados no ofrecen movimientos reales por cuenta desde esa apertura.
 
+En la apertura por cuenta contable de SALDO ANTERIOR, SALDO DEL MES y SALDO
+FINAL, las cuentas con moneda `USD` en el mapeo Fondo muestran debajo del valor
+en pesos su equivalente en dólares. También se muestra en el diálogo de detalle.
+Los pesos del panel conservan su escala en millones (`M`); los dólares se muestran
+en miles (`US$ … mil`). El tooltip incluye el importe en unidades y la cotización.
+El diálogo de detalle muestra ambas monedas en unidades, usando `US$` para dólares.
+Los USD se calculan y redondean a dos decimales después de dividir el saldo agregado
+de la cuenta por la cotización aplicable. Las cuentas en otras monedas no
+muestran esta segunda línea.
+
+Se utiliza `erp_cash_periodos.cotizacion_dolar` del mes de cada columna. Si no
+está cargada, se toma la última cotización válida anterior, aunque esté fuera
+del rango visible; se excluyen períodos eliminados y nunca se usan cotizaciones
+futuras. Sin una cotización aplicable se muestra «Sin cotización». El tooltip
+indica el valor y el período de origen. Los meses sin saldos reales y la apertura
+de meses proyectados no inventan saldos por cuenta en USD.
+
+El total USD del saldo del mes suma las conversiones de cada mes; el saldo
+anterior utiliza el primer mes visible y el saldo final, el último con registros
+de esa cuenta, con los mismos criterios que sus totales en pesos. Si falta una
+cotización necesaria, el total USD se informa como «Sin cotización».
+La API del panel expone `cotizaciones_dolar` por mes y, para las cuentas USD,
+`saldos_usd` por campo/mes y `totales_usd` por campo. Los importes en pesos no
+se modifican.
+
 | Estado | Saldos del panel | Sincronizacion |
 | --- | --- | --- |
 | ABIERTO | Proyectados | Permitida |
@@ -39,6 +64,18 @@ Los meses ABIERTO encadenan sus proyecciones desde el saldo final real mas
 reciente de un periodo EN_CIERRE o CERRADO, incluyendo cuando ese periodo queda
 fuera del rango visible. Las proyecciones intermedias se suman hasta llegar al
 mes inicial del panel.
+
+Las cabeceras SALDO ANTERIOR, SALDO DEL MES y SALDO FINAL muestran dos líneas,
+Real y Presup, como Ingresos y Egresos. Real conserva los saldos sincronizados
+de cuentas Fondo; si faltan registros se muestra un guion. Presup del mes suma
+los proyectados de Ingresos y Egresos. Su saldo final suma ese movimiento al
+saldo anterior: en meses abiertos se encadena desde el último saldo operativo;
+en meses cerrados o en cierre parte del saldo anterior real de ese mes.
+Se resalta Real en EN_CIERRE/CERRADO y Presup en ABIERTO. Los indicadores
+conservan el criterio operativo anterior. La apertura por cuenta mantiene
+los saldos reales y sus equivalentes en dólares, sin distribuir el presupuesto
+global entre cuentas Fondo. La API incluye `balances.real` y `balances.presup`
+por tipo de saldo y mes, además de los saldos operativos existentes.
 
 La importación se ejecuta desde **Sincronizar ERP**. Los libros locales incluyen
 las empresas Cash (1, 2 y 5), además del alcance anterior de obras. El campo

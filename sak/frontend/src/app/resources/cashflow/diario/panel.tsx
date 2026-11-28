@@ -58,6 +58,9 @@ type BalanceAccountRow = {
   saldo_periodo: Record<string, number>;
   saldo_final: Record<string, number>;
   record_counts: Record<string, number>;
+  moneda?: string | null;
+  saldos_usd?: Record<BalanceField, Record<string, number | null>>;
+  totales_usd?: Record<BalanceField, number | null>;
 };
 type BalanceField = "saldo_anterior" | "saldo_periodo" | "saldo_final";
 type BalanceDetailTarget = {
@@ -67,6 +70,7 @@ type BalanceDetailTarget = {
 };
 type PanelResponse = {
   periodo: string;
+  cotizaciones_dolar?: Record<string, { valor: number | null; periodo: string | null }>;
   periods: Record<string, {
     estado: ErpCashPeriodoEstado;
     ultima_sincronizacion: string | null;
@@ -82,6 +86,8 @@ type PanelResponse = {
     record_counts: Record<string, number>;
     accounts: BalanceAccountRow[];
     projected_months: string[];
+    real?: Record<BalanceField, Record<string, number>>;
+    presup?: Record<BalanceField, Record<string, number>>;
   };
 };
 type ProjectionEditTarget = {
@@ -295,6 +301,8 @@ const MonthAmountButton = ({
   onClick,
   allowZero = false,
   title = "Ver asientos que componen el importe",
+  inverse = false,
+  realMissing = false,
 }: {
   value: number;
   projectedValue?: number;
@@ -302,15 +310,17 @@ const MonthAmountButton = ({
   onClick: () => void;
   allowZero?: boolean;
   title?: string;
+  inverse?: boolean;
+  realMissing?: boolean;
 }) => {
   const amount = (
-    <AmountWithProjection value={value} projectedValue={projectedValue} activeValue={activeValue} />
+    <AmountWithProjection value={value} projectedValue={projectedValue} activeValue={activeValue} inverse={inverse} realMissing={realMissing} />
   );
   if (!value && !allowZero) return amount;
   return (
     <button
       type="button"
-      className="w-full rounded-md px-1 py-0.5 text-right transition-colors hover:bg-white/80 hover:text-slate-950 hover:shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:hover:bg-slate-900/80 dark:hover:text-white"
+      className={cn("w-full rounded-md px-1 py-0.5 text-right transition-colors hover:shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", inverse ? "hover:bg-white/10" : "hover:bg-white/80 hover:text-slate-950 dark:hover:bg-slate-900/80 dark:hover:text-white")}
       onClick={onClick}
       title={title}
     >
@@ -323,27 +333,31 @@ const AmountWithProjection = ({
   value,
   projectedValue,
   activeValue,
+  inverse = false,
+  realMissing = false,
 }: {
   value: number;
   projectedValue?: number;
   activeValue?: "real" | "projected";
+  inverse?: boolean;
+  realMissing?: boolean;
 }) => projectedValue === undefined ? (
   <span>{formatAmount(value)}</span>
 ) : (
   <span className="grid w-full grid-rows-2 gap-y-0.5 whitespace-nowrap text-[10px] leading-4 tabular-nums">
-    <span title={activeValue === "real" ? "Real utilizado para calcular el saldo" : "Real"} className={cn("h-4 rounded-sm px-0.5 text-right", value < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "real" && "bg-slate-200/70 dark:bg-slate-700/60")}>
-      {formatAmount(value).replace(/ M$/, "")}
+    <span title={realMissing ? "Sin datos reales sincronizados" : activeValue === "real" ? "Real utilizado para calcular el saldo" : "Real"} className={cn("h-4 rounded-sm px-0.5 text-right", inverse ? value < 0 ? "text-rose-200" : "text-white" : value < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "real" && (inverse ? "bg-white/15" : "bg-slate-200/70 dark:bg-slate-700/60"))}>
+      {realMissing ? "—" : formatAmount(value).replace(/ M$/, "")}
     </span>
-    <span title={activeValue === "projected" ? "Proyectado utilizado para calcular el saldo" : "Proyectado"} className={cn("h-4 rounded-sm px-0.5 text-right", projectedValue < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "projected" ? "bg-slate-200/70 dark:bg-slate-700/60" : "bg-slate-100/50 dark:bg-slate-800/30")}>
+    <span title={activeValue === "projected" ? "Proyectado utilizado para calcular el saldo" : "Proyectado"} className={cn("h-4 rounded-sm px-0.5 text-right", inverse ? projectedValue < 0 ? "text-rose-200" : "text-white" : projectedValue < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "projected" ? inverse ? "bg-white/15" : "bg-slate-200/70 dark:bg-slate-700/60" : inverse ? "bg-white/5" : "bg-slate-100/50 dark:bg-slate-800/30")}>
       {formatAmount(projectedValue).replace(/ M$/, "")}
     </span>
   </span>
 );
 
-const ProjectionRowLabels = () => (
-  <span className="ml-auto grid shrink-0 grid-rows-2 gap-y-0.5 pl-2 text-right text-[10px] font-medium leading-4 text-muted-foreground">
+const ProjectionRowLabels = ({ inverse = false }: { inverse?: boolean }) => (
+  <span className={cn("ml-auto grid shrink-0 grid-rows-2 gap-y-0.5 pl-2 text-right text-[10px] font-medium leading-4", inverse ? "text-white/70" : "text-muted-foreground")}>
     <span className="h-4">Real</span>
-    <span className="h-4">Pres</span>
+    <span className="h-4">Presup</span>
   </span>
 );
 
@@ -601,6 +615,21 @@ export const ErpCashPanel = () => {
     </tr>
   );
 
+  const renderUsdBalance = (account: BalanceAccountRow, field: BalanceField, month?: string, inUnits = false) => {
+    if (account.moneda !== "USD" || (month && !(account.record_counts[month] > 0))) return null;
+    const value = month ? account.saldos_usd?.[field][month] : account.totales_usd?.[field];
+    const rate = month ? data?.cotizaciones_dolar?.[month] : undefined;
+    const title = rate?.valor && rate.periodo
+      ? `1 USD = ${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 }).format(rate.valor)} ARS · cotización de ${formatPeriodLabel(rate.periodo)}`
+      : month ? "No hay cotización del dólar cargada para este mes ni para meses anteriores"
+      : field === "saldo_periodo" ? "Suma de los importes en USD, convertidos con la cotización aplicable a cada mes"
+      : "Equivalente en USD del saldo del período correspondiente";
+    return <span className="block whitespace-nowrap text-[9px] font-normal leading-tight text-sky-700 dark:text-sky-400"
+      title={value == null ? title : `US$ ${formatExactAmount(value)} · ${title}`}>
+      {value == null ? "Sin cotización" : `US$ ${formatExactAmount(inUnits ? value : value / 1000)}${inUnits ? "" : " mil"}`}
+    </span>;
+  };
+
   const renderBalanceRow = (
     field: BalanceField,
     label: string,
@@ -615,6 +644,15 @@ export const ErpCashPanel = () => {
     const presentation = BALANCE_PRESENTATION[field];
     const BalanceIcon = presentation.icon;
     const isFinalBalance = field === "saldo_final";
+    const realSeries = data.balances.real?.[field] ?? data.balances[field];
+    const budgetSeries = data.balances.presup?.[field];
+    const seriesTotal = (series: Record<string, number>, real = false) => {
+      if (field === "saldo_periodo") return data.months.reduce((sum, month) => sum + (series[month.key] ?? 0), 0);
+      const month = field === "saldo_anterior" ? data.months[0] : real
+        ? [...data.months].reverse().find((month) => (data.balances.record_counts[month.key] ?? 0) > 0)
+        : data.months.at(-1);
+      return month ? series[month.key] ?? 0 : 0;
+    };
 
     const accountTotal = (account: BalanceAccountRow) => {
       if (field === "saldo_periodo") {
@@ -655,11 +693,19 @@ export const ErpCashPanel = () => {
                 <BalanceIcon className="size-3.5" />
               </span>
               <span className="truncate tracking-[0.015em]">{label}</span>
+              <ProjectionRowLabels inverse={isFinalBalance} />
             </button>
           </td>
           {data.months.map((month) => {
-            const value = data.balances[field][month.key] ?? 0;
+            const value = realSeries[month.key] ?? 0;
             const isProjected = projectedBalanceMonths.has(month.key);
+            const amountProps = {
+              value,
+              projectedValue: budgetSeries?.[month.key],
+              activeValue: isProjected ? "projected" as const : data.periods?.[month.key] ? "real" as const : undefined,
+              inverse: isFinalBalance,
+              realMissing: !(data.balances.record_counts[month.key] > 0),
+            };
             return (
               <td key={month.key} className={cn(
                 "border-r px-1 py-2 text-right text-[9px] font-semibold tabular-nums",
@@ -668,13 +714,11 @@ export const ErpCashPanel = () => {
                   : "border-slate-200/70 dark:border-slate-800",
                 !isFinalBalance && value < 0 && "text-rose-700 dark:text-rose-400",
               )}>
-                {data.periods?.[month.key]?.estado === "EN_CIERRE" && !data.balances.record_counts[month.key] ? (
-                  <span title="En cierre: faltan saldos sincronizados">Sin datos</span>
-                ) : isProjected ? (
-                  <span>{formatAmount(value)}</span>
+                {isProjected || !data.balances.record_counts[month.key] ? (
+                  <AmountWithProjection {...amountProps} />
                 ) : (
                   <MonthAmountButton
-                    value={value}
+                    {...amountProps}
                     allowZero={(data.balances.record_counts[month.key] ?? 0) > 0}
                     title="Ver saldo por cuenta"
                     onClick={() => setBalanceDetailTarget({ month: month.key, field, label })}
@@ -684,7 +728,10 @@ export const ErpCashPanel = () => {
             );
           })}
           <td className={cn(totalClassName, !isFinalBalance && total < 0 && "text-rose-700")}>
-            {formatAmount(total)}
+            <AmountWithProjection value={budgetSeries ? seriesTotal(realSeries, true) : total}
+              projectedValue={budgetSeries ? seriesTotal(budgetSeries) : undefined} inverse={isFinalBalance}
+              realMissing={field === "saldo_anterior" ? !data.balances.record_counts[data.months[0]?.key]
+                : !Object.values(data.balances.record_counts).some((count) => count > 0)} />
           </td>
         </tr>
         {isExpanded ? renderSublevel(fondoBalanceAccounts.map((account) => {
@@ -725,11 +772,13 @@ export const ErpCashPanel = () => {
                     ) : (
                       formatAmount(value)
                     )}
+                    {!isProjected && renderUsdBalance(account, field, month.key)}
                   </td>
                 );
               })}
               <td className={cn("sticky right-0 z-10 border-l bg-background px-2 py-1.5 text-right text-[9px] font-medium tabular-nums", valueTotal < 0 && "text-rose-700")}>
                 {formatAmount(valueTotal)}
+                {renderUsdBalance(account, field)}
               </td>
             </tr>
           );
@@ -1078,7 +1127,7 @@ export const ErpCashPanel = () => {
       </div>
 
       <p className="mt-2 text-[9px] text-muted-foreground">
-        Importes expresados en millones. Saldo anterior, saldo del mes y saldo final provienen de erp_cash_saldos para las cuentas Fondo. Al expandir estas filas se muestra la apertura por cuenta contable.
+        Importes en millones de pesos (M) y miles de dólares (US$ mil). Saldo anterior, saldo del mes y saldo final provienen de erp_cash_saldos para las cuentas Fondo. Al expandir estas filas se muestra la apertura por cuenta contable. Las cuentas en USD usan la cotización del mes o la última anterior disponible.
       </p>
 
       <Dialog open={rebuildOpen} onOpenChange={(open) => { if (!rebuilding) setRebuildOpen(open); }}>
@@ -1191,6 +1240,7 @@ export const ErpCashPanel = () => {
                               {formatExactAmount(value)}
                             </button>
                           ) : formatExactAmount(value)}
+                          {renderUsdBalance(account, balanceDetailTarget.field, balanceDetailTarget.month, true)}
                         </td>
                       </tr>
                     );

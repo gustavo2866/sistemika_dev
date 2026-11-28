@@ -21,6 +21,8 @@ import {
   SectionBaseTemplate,
 } from "@/components/forms/form_order";
 import { SimpleForm } from "@/components/simple-form";
+import { ReferenceArrayInput } from "@/components/reference-array-input";
+import { AutocompleteArrayInput } from "@/components/autocomplete-array-input";
 import {
   ERP_CASH_CUENTA_DEFAULT,
   ERP_CASH_CUENTA_TIPO_CHOICES,
@@ -100,17 +102,17 @@ const RelationalFields = () => {
     if (methodId && !kind) return;
     setValue("tipo_calculo_metodo", kind ?? "");
     if (kind !== "RELACIONAL") {
-      setValue("cuenta_cash_referencia_id", undefined);
+      setValue("cuentas_cash_referencia_ids", []);
       setValue("porcentaje", undefined);
     }
   }, [kind, methodId, setValue]);
   if (isPending || kind !== "RELACIONAL") return null;
   return <>
-    <FormReferenceAutocomplete
-      referenceProps={{ source: "cuenta_cash_referencia_id", reference: "erp/cash/cuentas" }}
-      inputProps={{ optionText: "descripcion", label: "Cuenta Cash de referencia", validate: required(), helperText: "Usa el proyectado de esta cuenta del mismo mes" }}
-      widthClass="w-full" />
-    <FormNumber source="porcentaje" label="Porcentaje (%)" step={0.000001} validate={required()} widthClass="w-full" helperText="5 significa 5 % del proyectado de la cuenta de referencia" />
+    <ReferenceArrayInput source="cuentas_cash_referencia_ids" reference="erp/cash/cuentas" sort={{ field: "descripcion", order: "ASC" }}>
+      <AutocompleteArrayInput optionText="descripcion" label="Cuentas Cash de referencia" validate={required()}
+        helperText="Se suman los proyectados de estas cuentas del mismo mes" />
+    </ReferenceArrayInput>
+    <FormNumber source="porcentaje" label="Porcentaje (%)" step={0.000001} validate={required()} widthClass="w-full" helperText="5 significa 5 % de la suma de los proyectados de las cuentas de referencia" />
   </>;
 };
 

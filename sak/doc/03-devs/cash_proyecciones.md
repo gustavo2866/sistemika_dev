@@ -223,13 +223,17 @@ Ver detalles de importación y disponibilidad de libros en `cash_periodos.md`.
   una regla, función y factor finitos, bases negativas y ordenadas. Usa reales
   de la propia cuenta Cash para bases cerradas y Proyectado para las abiertas.
 - **RELACIONAL**: sin reglas. Cada `erp_cash_cuentas` que lo utiliza requiere
-  `cuenta_cash_referencia_id` (FK a la misma tabla) y `porcentaje` finito.
-  El cálculo es `proyectado de la referencia del mismo mes * porcentaje / 100`.
+  una o más `cuentas_cash_referencia_ids` y un `porcentaje` común finito.
+  Los vínculos se guardan en `erp_cash_cuenta_referencias`, con claves foráneas
+  a cuentas y clave primaria compuesta para impedir duplicados.
+  El cálculo es `suma de proyectados de las referencias del mismo mes * porcentaje / 100`,
+  redondeado a dos decimales después de sumar y aplicar el factor.
   `5` representa 5 %. Se permiten cero y porcentajes negativos.
 - **PENDIENTE**: sin reglas ni referencia. Su valor efectivo para una dependencia
   es `importe_pendiente`; no incluye Comprometido ni usa el Proyectado anterior.
 
-La referencia y el porcentaje se limpian al asignar un método no relacional.
+Las referencias y el porcentaje se limpian al asignar un método no relacional.
+Una cuenta utilizada como referencia no puede eliminarse mientras conserve dependencias activas.
 Los métodos nuevos son siempre Históricos y requieren reglas. `tipo_calculo`
 es de solo lectura tanto en pantalla como en la API; los métodos especiales
 Pendientes y Relacional se crean mediante seeds. En el formulario el tipo se
@@ -265,18 +269,31 @@ generación; Calcular y guardar en edición rápida usa el mismo motor y persist
 los resultados, respetando los importes manuales de la cuenta editada y sus dependencias. Los
 automáticos posteriores usan esos valores manuales como base cuando corresponda.
 
-La cabecera de edición rápida muestra **Cuenta Cash** y **Factor (%)** a la
-derecha del botón de editar método cuando se selecciona Relacional. Ambos son
-obligatorios; `5` sigue representando 5 %. `quick-edit/values` devuelve
-`cuenta_cash_referencia_id` y `porcentaje`. El PUT permite guardarlos junto al
+La cabecera de edición rápida muestra **Cuentas Cash** (selección múltiple con
+búsqueda) y **Factor (%)** común a la derecha del botón de editar método cuando
+se selecciona Relacional. Ambos son obligatorios; `5` sigue representando 5 %.
+El formulario de cuentas también permite selección múltiple.
+`quick-edit/values` devuelve `cuentas_cash_referencia_ids` y `porcentaje`.
+El PUT permite guardarlos junto al
 método y los 24 importes en una sola transacción, validando ciclos y revirtiendo
 todo ante errores. El POST `quick-edit/calculate` acepta los mismos parámetros
 por query para previsualizar la configuración sin modificar la cuenta. También
-acepta un body opcional con `values`: período, importe y origen de los meses
+acepta referencias como query repetida `cuentas_cash_referencia_ids` o mediante
+el body opcional; la configuración del body tiene prioridad. Ese body incluye
+`values`: período, importe y origen de los meses
 editables. Esto permite respetar valores y toggles aún no guardados y recalcular
 un mes cuyo origen se cambió de MANUAL a CALCULADO. Sin body, usa los orígenes
 persistidos. El editor muestra candados de estado y el toggle Manual por mes;
 las restricciones de edición de períodos cerrados se mantienen.
+
+Los parámetros del cálculo incluyen `cuentas_cash_referencia_ids`; cada elemento
+de `valores_base` identifica su `cuenta_cash_id`. `valor_base` contiene la suma.
+Por compatibilidad se acepta `cuenta_cash_referencia_id` singular. Si se envían
+ambos formatos, prevalece la colección; una colección vacía se rechaza para Relacional.
+La lectura singular devuelve la referencia cuando hay exactamente una, o null
+cuando hay varias. Los clientes antiguos deben actualizarse antes de editar
+configuraciones con múltiples referencias. Las escrituras singulares reemplazan
+la colección; no agregan vínculos implícitos.
 
 ### Período desde en el editor
 
@@ -307,6 +324,13 @@ reemplaza la anterior heurística de mes homólogo/promedio. Admite `--start`,
 ante errores.
 
 ## Migración de tipos y seeds
+
+`06b0df558156` sucede a `bcdae8300619`: crea `erp_cash_cuenta_referencias` y
+copia las referencias existentes sin modificar porcentajes ni importes. Mantiene
+la columna singular para compatibilidad. Las escrituras de la colección la
+sincronizan solamente cuando hay una referencia. El downgrade restaura el formato
+singular y se bloquea si existen cuentas con más de un vínculo, para evitar pérdida
+de configuración.
 
 `20261114_cash_relacional` sucede a `20261114_cash_local`. Reemplaza
 `base_calculo` por `tipo_calculo` en métodos y períodos, migra PROYECTADO a

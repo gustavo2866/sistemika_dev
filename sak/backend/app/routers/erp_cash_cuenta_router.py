@@ -6,12 +6,18 @@ from app.core.router import create_generic_router
 from app.models.erp.cash_cuenta import ErpCashCuenta
 from app.models.erp.cash_proyectado import ErpCashProyectado
 from app.models.metodo_proyeccion import MetodoProyeccion
-from app.services.cash_projection_configuration import lock_projection_configuration, validate_cash_dependencies
+from app.services.cash_projection_configuration import (
+    lock_projection_configuration, validate_cash_dependencies, set_relational_configuration,
+    clear_relational_configuration,
+)
 
 
 class CashCuentaCRUD(GenericCRUD):
     def delete(self, session, obj_id, hard=False):
         lock_projection_configuration(session)
+        dependents = session.exec(select(ErpCashCuenta).where(ErpCashCuenta.deleted_at.is_(None))).all()
+        if any(obj_id in account.cuentas_cash_referencia_ids and account.id != obj_id for account in dependents):
+            raise HTTPException(status_code=409, detail="No se puede eliminar la cuenta Cash porque es referencia de una proyección relacional.")
         projection_id = session.exec(
             select(ErpCashProyectado.id)
             .where(ErpCashProyectado.cuenta_cash_id == obj_id)
@@ -30,17 +36,21 @@ class CashCuentaCRUD(GenericCRUD):
         if obj_id is not None and existing is None:
             return None
         payload = dict(data)
+        relational = {key: payload.pop(key) for key in ("cuentas_cash_referencia_ids", "cuenta_cash_referencia_id", "porcentaje") if key in payload}
+        payload.pop("referencias", None)
         method_id = payload.get("id_metodo_proyeccion", existing.id_metodo_proyeccion if existing else None)
         method = session.get(MetodoProyeccion, int(method_id)) if method_id else None
         if method_id and (method is None or method.deleted_at is not None or not method.activo):
             raise ValueError("El método de proyección no existe o está inactivo")
-        if method is None or method.tipo_calculo != "RELACIONAL":
-            payload.update(cuenta_cash_referencia_id=None, porcentaje=None)
         try:
             if existing is None:
                 obj = super().create(session, payload, auto_commit=False)
             else:
                 obj = super().update(session, obj_id, payload, check_version=check_version, auto_commit=False)
+            if method is not None and method.tipo_calculo == "RELACIONAL":
+                set_relational_configuration(obj, relational)
+            else:
+                clear_relational_configuration(obj)
             session.flush()
             validate_cash_dependencies(session)
             if auto_commit:

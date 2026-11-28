@@ -285,3 +285,166 @@ def test_api_popup_calcula_y_guarda_la_configuracion_relacional(db_session):
         assert "circular" in response.text
         db_session.refresh(target)
         assert target.cuenta_cash_referencia_id == rent.id
+
+
+def test_varias_referencias_suma_sin_comprometido_y_detalla_cada_base(db_session):
+    _, rent, fees, tax = _chain(db_session)
+    accounts.update(db_session, tax.id, {"cuentas_cash_referencia_ids": [rent.id, fees.id], "porcentaje": "2.5"})
+    result = CashProjectionEngine(db_session).calculate(tax.id, MONTH)
+    assert result.base_value == 10500
+    assert result.projected_value == Decimal("262.50")
+    assert set(result.cuentas_cash_referencia_ids) == {rent.id, fees.id}
+    assert {item.cash_account_id: item.value for item in result.base_values} == {rent.id: 10000, fees.id: 500}
+    preview = calculate_projection_quick_edit(db_session, tax.id, 2026, period_from=MONTH, period_to=MONTH)
+    params = preview["values"][0]["parametros"]
+    assert params["valor_base"] == 10500
+    assert {item["cuenta_cash_id"] for item in params["valores_base"]} == {rent.id, fees.id}
+    assert params["cuenta_cash_referencia_id"] is None
+    engine = CashProjectionEngine(db_session)
+    engine.calculate(tax.id, MONTH)
+    assert len(engine.cache) == 3  # Alquileres se reutiliza en ambas ramas.
+
+
+def test_varias_referencias_redondea_despues_de_sumar(db_session):
+    method = _special(db_session, "Relacional", "RELACIONAL")
+    sources = [accounts.create(db_session, {"descripcion": f"Base {i}", "tipo": "Ingreso"}) for i in range(2)]
+    for account in sources:
+        db_session.add(ErpCashProyectado(cuenta_cash_id=account.id, fecha_periodo=MONTH,
+            importe_proyectado=Decimal("0.05"), origen_proyectado="MANUAL"))
+    db_session.commit()
+    target = accounts.create(db_session, {"descripcion": "Destino", "id_metodo_proyeccion": method.id,
+        "cuentas_cash_referencia_ids": [a.id for a in sources], "porcentaje": 10})
+    assert CashProjectionEngine(db_session).calculate(target.id, MONTH).projected_value == Decimal("0.01")
+
+
+@pytest.mark.parametrize("invalid", ["empty", "duplicate", "self", "branch_cycle", "missing", "null", "string"])
+def test_varias_referencias_rechaza_invalidas_y_revierte_vinculos(db_session, invalid):
+    method, rent, fees, tax = _chain(db_session)
+    refs = {"empty": [], "duplicate": [rent.id, rent.id], "self": [rent.id, tax.id],
+        "branch_cycle": [rent.id, tax.id], "missing": [rent.id, 99999], "null": None, "string": "1,2"}[invalid]
+    target = fees if invalid == "branch_cycle" else tax
+    previous = (target.cuentas_cash_referencia_ids, target.porcentaje, target.version)
+    with pytest.raises(ValueError):
+        accounts.update(db_session, target.id, {"cuentas_cash_referencia_ids": refs, "porcentaje": 99})
+    db_session.refresh(target)
+    assert (target.cuentas_cash_referencia_ids, target.porcentaje, target.version) == previous
+
+
+def test_varias_referencias_previsualiza_sin_persistir_y_genera_todas_las_cuentas(db_session):
+    _, rent, fees, tax = _chain(db_session)
+    refs = {"cuentas_cash_referencia_ids": [rent.id, fees.id], "porcentaje": 10}
+    preview = calculate_projection_quick_edit(db_session, tax.id, 2026,
+        period_from=MONTH, period_to=MONTH, relational_values=refs)
+    assert preview["values"][0]["importe_proyectado"] == 1050
+    db_session.refresh(tax)
+    assert tax.cuentas_cash_referencia_ids == [fees.id]
+    accounts.update(db_session, tax.id, refs)
+    recalculate_cash_projections(db_session, MONTH, MONTH)
+    db_session.commit()
+    row = db_session.exec(select(ErpCashProyectado).where(ErpCashProyectado.cuenta_cash_id == tax.id)).one()
+    assert row.importe_proyectado == 1050
+
+
+def test_varias_referencias_limpia_vinculos_y_bloquea_eliminacion(db_session):
+    from fastapi import HTTPException
+    _, rent, fees, tax = _chain(db_session)
+    extra = accounts.create(db_session, {"descripcion": "Referencia sin importes", "tipo": "Ingreso"})
+    accounts.update(db_session, tax.id, {"cuentas_cash_referencia_ids": [rent.id, extra.id]})
+    with pytest.raises(HTTPException) as exc:
+        accounts.delete(db_session, extra.id)
+    assert exc.value.status_code == 409
+    pending = _special(db_session, "Pendientes", "PENDIENTE")
+    accounts.update(db_session, tax.id, {"id_metodo_proyeccion": pending.id})
+    db_session.refresh(tax)
+    assert tax.cuentas_cash_referencia_ids == []
+    assert not tax.referencias
+    assert tax.porcentaje is None
+    assert accounts.delete(db_session, extra.id)
+
+
+def test_api_varias_referencias_consulta_calcula_guarda_y_revierte(db_session):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.db import get_session
+    from app.routers.erp_cash_proyectado_router import erp_cash_proyectado_router
+    from app.routers.erp_cash_cuenta_router import erp_cash_cuenta_router
+    method, rent, fees, tax = _chain(db_session)
+    app = FastAPI()
+    app.include_router(erp_cash_proyectado_router)
+    app.include_router(erp_cash_cuenta_router)
+    app.dependency_overrides[get_session] = lambda: db_session
+    refs = [rent.id, fees.id]
+    payload = {"metodo_proyeccion_id": method.id, "cuentas_cash_referencia_ids": refs, "porcentaje": "10",
+        "values": [{"periodo": m.isoformat(), "importe_proyectado": "1050", "origen_proyectado": "CALCULADO"}
+            for m in projection_months(db_session)]}
+    params = {"cuenta_cash_id": tax.id, "anio": 2026}
+    with TestClient(app) as client:
+        preview = client.post("/erp/cash/proyectado/quick-edit/calculate", params={**params,
+            "periodo_desde": MONTH.isoformat(), "periodo_hasta": MONTH.isoformat()},
+            json={**payload, "values": [{"periodo": MONTH.isoformat(), "importe_proyectado": "0", "origen_proyectado": "CALCULADO"}]})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["values"][0]["importe_proyectado"] == 1050
+        assert tax.cuentas_cash_referencia_ids == [fees.id]
+        preview = client.post("/erp/cash/proyectado/quick-edit/calculate", params={**params,
+            "cuentas_cash_referencia_ids": refs, "porcentaje": "10",
+            "periodo_desde": MONTH.isoformat(), "periodo_hasta": MONTH.isoformat()})
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["values"][0]["importe_proyectado"] == 1050
+        response = client.put("/erp/cash/proyectado/quick-edit/values", params=params, json=payload)
+        assert response.status_code == 200, response.text
+        data = client.get("/erp/cash/proyectado/quick-edit/values", params=params).json()
+        assert set(data["cuentas_cash_referencia_ids"]) == set(refs)
+        assert data["porcentaje"] == 10
+        account_data = client.get(f"/erp/cash/cuentas/{tax.id}").json()
+        assert set(account_data["cuentas_cash_referencia_ids"]) == set(refs)
+        payload["cuentas_cash_referencia_ids"] = [rent.id, tax.id]
+        payload["values"][0]["importe_proyectado"] = "999"
+        response = client.put("/erp/cash/proyectado/quick-edit/values", params=params, json=payload)
+        assert response.status_code == 400, response.text
+        data = client.get("/erp/cash/proyectado/quick-edit/values", params=params).json()
+        assert set(data["cuentas_cash_referencia_ids"]) == set(refs)
+        assert data["values"][0]["importe_proyectado"] == 1050
+        response = client.put(f"/erp/cash/cuentas/{tax.id}", json={"cuentas_cash_referencia_ids": [rent.id]})
+        assert response.status_code == 200, response.text
+        assert response.json()["cuentas_cash_referencia_ids"] == [rent.id]
+        assert response.json()["cuenta_cash_referencia_id"] == rent.id
+
+
+def test_motor_detecta_ciclo_introducido_en_vinculos_fuera_del_crud(db_session):
+    from app.models.erp.cash_cuenta import ErpCashCuentaReferencia
+    method, rent, fees, tax = _chain(db_session)
+    fees.referencias = [ErpCashCuentaReferencia(cuenta_cash_referencia_id=rent.id),
+        ErpCashCuentaReferencia(cuenta_cash_referencia_id=tax.id)]
+    db_session.commit()
+    with pytest.raises(ValueError, match="Dependencia circular"):
+        CashProjectionEngine(db_session)
+
+
+def test_calcular_y_guardar_varias_referencias_atomico(db_session):
+    method, rent, fees, tax = _chain(db_session)
+    months = projection_months(db_session)
+    for month in months:
+        if month != MONTH:
+            db_session.add(ErpCashProyectado(cuenta_cash_id=rent.id, fecha_periodo=month,
+                importe_proyectado=10000, origen_proyectado="MANUAL"))
+    db_session.commit()
+    values = {month: Decimal("0") for month in months}
+    origins = {month: "CALCULADO" for month in months}
+    origins[months[-1]] = "MANUAL"
+    values[months[-1]] = Decimal("777")
+    save_projection_quick_edit(db_session, tax.id, 2026, values, projection_method_id=method.id,
+        relational_values={"cuentas_cash_referencia_ids": [rent.id, fees.id], "porcentaje": 10},
+        projection_origins=origins, calculate=True)
+    saved = get_projection_quick_edit(db_session, tax.id, 2026)
+    assert set(saved["cuentas_cash_referencia_ids"]) == {rent.id, fees.id}
+    assert saved["values"][0]["importe_proyectado"] == 1050
+    assert saved["values"][-1]["importe_proyectado"] == 777
+    missing = accounts.create(db_session, {"descripcion": "Sin proyección", "tipo": "Ingreso"})
+    with pytest.raises(ValueError, match="no tiene método ni un proyectado"):
+        save_projection_quick_edit(db_session, tax.id, 2026, {m: Decimal("999") for m in months},
+            relational_values={"cuentas_cash_referencia_ids": [rent.id, missing.id], "porcentaje": 20},
+            projection_origins=origins, calculate=True)
+    after = get_projection_quick_edit(db_session, tax.id, 2026)
+    assert after["cuentas_cash_referencia_ids"] == saved["cuentas_cash_referencia_ids"]
+    assert after["porcentaje"] == saved["porcentaje"]
+    assert after["values"] == saved["values"]

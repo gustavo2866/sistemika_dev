@@ -39,7 +39,7 @@ export const CashCuentaDeleteButton = ({ redirect }: { redirect: RedirectionSide
     <Confirm
       isOpen={open}
       title="Eliminar cuenta Cash"
-      content={`¿Querés eliminar la cuenta «${record.descripcion}»? Solo se puede eliminar si no tiene registros en Cash proyectado.`}
+      content={`¿Querés eliminar la cuenta «${record.descripcion}»? Solo se puede eliminar si no tiene registros en Cash proyectado ni se usa como referencia de otra cuenta.`}
       confirm="Eliminar"
       confirmColor="warning"
       loading={isPending}

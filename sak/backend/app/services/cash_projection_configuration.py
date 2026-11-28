@@ -4,10 +4,46 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from app.models.erp.cash_cuenta import ErpCashCuenta
+from app.models.erp.cash_cuenta import ErpCashCuenta, ErpCashCuentaReferencia
 from app.models.metodo_proyeccion import FuncionProyeccion, MetodoProyeccion
 
 CALCULATION_TYPES = {"HISTORICO", "RELACIONAL", "PENDIENTE"}
+
+
+def relational_reference_ids(values: dict, account: ErpCashCuenta) -> list[int]:
+    if "cuentas_cash_referencia_ids" in values:
+        references = values["cuentas_cash_referencia_ids"]
+        if not isinstance(references, list) or any(type(key) is not int or key <= 0 for key in references):
+            raise ValueError("Las cuentas Cash de referencia deben ser una lista de IDs positivos")
+        if len(set(references)) != len(references):
+            raise ValueError("Las cuentas Cash de referencia no pueden repetirse")
+        return sorted(references)
+    if "cuenta_cash_referencia_id" in values:
+        reference = values["cuenta_cash_referencia_id"]
+        if reference is not None and (type(reference) is not int or reference <= 0):
+            raise ValueError("La cuenta Cash de referencia debe ser un ID positivo")
+        return [reference] if reference is not None else []
+    return account.cuentas_cash_referencia_ids
+
+
+def set_relational_configuration(account: ErpCashCuenta, values: dict) -> None:
+    references = relational_reference_ids(values, account)
+    if "cuentas_cash_referencia_ids" in values:
+        current = {link.cuenta_cash_referencia_id: link for link in account.referencias}
+        account.referencias = [current.get(key) or ErpCashCuentaReferencia(cuenta_cash_referencia_id=key)
+            for key in references]
+        account.cuenta_cash_referencia_id = references[0] if len(references) == 1 else None
+    elif "cuenta_cash_referencia_id" in values:
+        account.referencias = []
+        account.cuenta_cash_referencia_id = values["cuenta_cash_referencia_id"]
+    if "porcentaje" in values:
+        account.porcentaje = values["porcentaje"]
+
+
+def clear_relational_configuration(account: ErpCashCuenta) -> None:
+    account.referencias = []
+    account.cuenta_cash_referencia_id = None
+    account.porcentaje = None
 
 
 def lock_projection_configuration(session: Session) -> None:
@@ -55,13 +91,13 @@ def validate_cash_dependencies(session: Session, *, method_overrides: dict[int, 
             raise ValueError(f"El método de {account.descripcion} no existe")
         if method and method.tipo_calculo == "RELACIONAL":
             relational = (relational_overrides or {}).get(account_id, {})
-            reference = relational.get("cuenta_cash_referencia_id", account.cuenta_cash_referencia_id)
+            references = relational_reference_ids(relational, account)
             percentage = relational.get("porcentaje", account.porcentaje)
-            if reference not in accounts:
+            if not references or any(reference not in accounts for reference in references):
                 raise ValueError(f"{account.descripcion}: la cuenta Cash de referencia es obligatoria y debe existir")
             if percentage is None or not Decimal(str(percentage)).is_finite():
                 raise ValueError(f"{account.descripcion}: el porcentaje es obligatorio y debe ser finito")
-            edges[account_id] = reference
+            edges[account_id] = references
 
     done, path = set(), []
 
@@ -73,8 +109,8 @@ def validate_cash_dependencies(session: Session, *, method_overrides: dict[int, 
         if account_id in done:
             return
         path.append(account_id)
-        if account_id in edges:
-            visit(edges[account_id])
+        for reference in edges.get(account_id, []):
+            visit(reference)
         path.pop()
         done.add(account_id)
 

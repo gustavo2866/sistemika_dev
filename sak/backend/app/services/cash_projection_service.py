@@ -54,6 +54,7 @@ class ProjectionBaseValue:
     period_status: str
     source: str
     value: Decimal
+    cash_account_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,7 @@ class CashProjectionCalculation:
     tipo_calculo: str = "HISTORICO"
     cuenta_cash_referencia_id: int | None = None
     origen_proyectado: str = "CALCULADO"
+    cuentas_cash_referencia_ids: tuple[int, ...] = ()
 
 
 def _month_start(value: date) -> date:
@@ -364,6 +366,7 @@ class CashProjectionEngine:
             base_values = ()
             factor = Decimal("1")
             reference = None
+            references = []
             if kind == "PENDIENTE":
                 value = Decimal(stored.importe_pendiente if stored else 0)
                 base_values = (ProjectionBaseValue(month, "ACTUAL", "PENDIENTE", value),)
@@ -375,15 +378,18 @@ class CashProjectionEngine:
             elif method is None:
                 raise ProjectionConfigurationError(f"La cuenta {account.descripcion} no tiene método ni un proyectado disponible para {month:%Y-%m}")
             elif kind == "RELACIONAL":
+                from app.services.cash_projection_configuration import relational_reference_ids
                 relational = self.relational_overrides.get(account_id, {})
-                reference = relational.get("cuenta_cash_referencia_id", account.cuenta_cash_referencia_id)
+                references = relational_reference_ids(relational, account)
+                reference = references[0] if len(references) == 1 else None
                 percentage = relational.get("porcentaje", account.porcentaje)
-                if reference is None or percentage is None:
+                if not references or percentage is None:
                     raise ProjectionConfigurationError(f"{account.descripcion}: referencia y porcentaje obligatorios")
-                base = self.calculate(reference, month).projected_value
+                base_values = tuple(ProjectionBaseValue(month, "ACTUAL", "RELACIONAL",
+                    self.calculate(key, month).projected_value, key) for key in references)
+                base = sum((item.value for item in base_values), Decimal("0"))
                 factor = Decimal(str(percentage)) / Decimal("100")
                 value = (base * factor).quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
-                base_values = (ProjectionBaseValue(month, "ACTUAL", "RELACIONAL", base),)
             else:
                 result = _calculate_historical(self, cash_account_id=account_id, target_month=month,
                     projection_method_id=method_id,
@@ -395,9 +401,10 @@ class CashProjectionEngine:
                 cash_account_id=account_id, cash_account_description=account.descripcion,
                 projection_method_id=method_id, projection_method_name=method.nombre if method else "Manual",
                 projection_detail_id=None, target_month=month, base_month_from=0, base_month_to=0,
-                function=None, factor=factor, base_value=base_values[0].value if base_values else value,
+                function=None, factor=factor, base_value=sum((item.value for item in base_values), Decimal("0")) if base_values else value,
                 projected_value=value, base_values=base_values, tipo_calculo=kind,
                 cuenta_cash_referencia_id=reference,
+                cuentas_cash_referencia_ids=tuple(references),
                 origen_proyectado="MANUAL" if not force and (key in self.manual_overrides
                     or (stored is not None and self.projection_origins.get(key, stored.origen_proyectado) == "MANUAL")) else "CALCULADO")
             self.cache[key] = result

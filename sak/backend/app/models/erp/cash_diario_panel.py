@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from calendar import monthrange
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
@@ -52,6 +52,8 @@ def build_cash_balance_totals(
     rows: list[Any],
     months: list[dict[str, str]],
     ledger_accounts: dict[int, tuple[str, str]] | None = None,
+    account_currencies: dict[int, str] | None = None,
+    dollar_rates: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     month_keys = [month["key"] for month in months]
     valid_month_keys = set(month_keys)
@@ -98,6 +100,24 @@ def build_cash_balance_totals(
 
     account_rows = []
     for account in sorted(accounts.values(), key=lambda item: item["cuenta_codigo"]):
+        account["moneda"] = (account_currencies or {}).get(account["cuenta_codigo"])
+        if account["moneda"] == "USD":
+            account["saldos_usd"] = {}
+            account["totales_usd"] = {}
+            recorded_months = [key for key in month_keys if account["record_counts"][key] > 0]
+            for field in ("saldo_anterior", "saldo_periodo", "saldo_final"):
+                converted = {}
+                for key in month_keys:
+                    rate = (dollar_rates or {}).get(key, {}).get("valor")
+                    converted[key] = (account[field][key] / Decimal(str(rate))).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP,
+                    ) if rate is not None and account["record_counts"][key] > 0 else None
+                total_months = (recorded_months if field == "saldo_periodo" else
+                    month_keys[:1] if field == "saldo_anterior" else recorded_months[-1:])
+                total_values = [converted[key] for key in total_months]
+                total = sum(total_values, Decimal("0")) if total_values and all(value is not None for value in total_values) else None
+                account["totales_usd"][field] = float(total) if total is not None else None
+                account["saldos_usd"][field] = {key: float(value) if value is not None else None for key, value in converted.items()}
         for field in ("saldo_anterior", "saldo_periodo", "saldo_final"):
             account[field] = {key: float(value) for key, value in account[field].items()}
         account_rows.append(account)
@@ -112,6 +132,26 @@ def build_cash_balance_totals(
     }
 
 
+def get_cash_dollar_rates(session: Session, months: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
+    """Cotización del mes o la última anterior, incluso fuera del rango visible."""
+    rows = session.exec(select(ErpCashPeriodo.fecha_periodo, ErpCashPeriodo.cotizacion_dolar).where(
+        ErpCashPeriodo.fecha_periodo <= date.fromisoformat(months[-1]["start"]),
+        ErpCashPeriodo.deleted_at.is_(None), ErpCashPeriodo.cotizacion_dolar > 0,
+    ).order_by(ErpCashPeriodo.fecha_periodo)).all()
+    rates = {}
+    index = 0
+    latest = None
+    for month in months:
+        while index < len(rows) and rows[index].fecha_periodo <= date.fromisoformat(month["start"]):
+            latest = rows[index]
+            index += 1
+        rates[month["key"]] = {
+            "valor": latest.cotizacion_dolar if latest else None,
+            "periodo": latest.fecha_periodo.strftime("%Y-%m") if latest else None,
+        }
+    return rates
+
+
 def apply_projected_balance_totals(
     panel: dict[str, Any],
     balances: dict[str, Any],
@@ -124,15 +164,21 @@ def apply_projected_balance_totals(
     groups = {group["key"]: group for group in panel["groups"]}
     ingresos = groups["INGRESOS"]["projected_months"]
     egresos = groups["EGRESOS"]["projected_months"]
+    fields = ("saldo_anterior", "saldo_periodo", "saldo_final")
+    balances["real"] = {field: dict(balances[field]) for field in fields}
+    balances["presup"] = {field: {} for field in fields}
     previous_final = Decimal(str(opening_balance or 0))
     projected_months: list[str] = []
 
     for month in panel["months"]:
         month_key = month["key"]
+        movement = Decimal(str(ingresos.get(month_key, 0))) + Decimal(str(egresos.get(month_key, 0)))
+        base = previous_final if period_states.get(month_key) == "ABIERTO" else Decimal(str(
+            balances["real"]["saldo_anterior"].get(month_key, 0)))
+        balances["presup"]["saldo_anterior"][month_key] = float(base)
+        balances["presup"]["saldo_periodo"][month_key] = float(movement)
+        balances["presup"]["saldo_final"][month_key] = float(base + movement)
         if period_states.get(month_key) == "ABIERTO":
-            movement = Decimal(str(ingresos.get(month_key, 0))) + Decimal(
-                str(egresos.get(month_key, 0))
-            )
             balances["saldo_anterior"][month_key] = float(previous_final)
             balances["saldo_periodo"][month_key] = float(movement)
             previous_final += movement
@@ -439,7 +485,8 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
             ErpCashProyectado.cuenta_cash_id,
         )
     ).all()
-    fondo_account_codes = set(get_fondo_mappings_by_cuenta(session))
+    fondo_mappings = get_fondo_mappings_by_cuenta(session)
+    fondo_account_codes = set(fondo_mappings)
     start_period = anio * 100 + mes
     end_year, end_month = _shift_month(anio, mes, 11)
     end_period = end_year * 100 + end_month
@@ -495,10 +542,17 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
         mes=mes,
         projected_rows=list(projected_rows),
     )
+    dollar_rates = get_cash_dollar_rates(session, months)
+    panel["cotizaciones_dolar"] = {
+        key: {**rate, "valor": float(rate["valor"]) if rate["valor"] is not None else None}
+        for key, rate in dollar_rates.items()
+    }
     balances = build_cash_balance_totals(
         balance_rows,
         months,
         ledger_accounts_by_number,
+        {code: str(mapping.moneda).strip().upper() for code, mapping in fondo_mappings.items()},
+        dollar_rates,
     )
     period_rows = session.exec(
         select(
