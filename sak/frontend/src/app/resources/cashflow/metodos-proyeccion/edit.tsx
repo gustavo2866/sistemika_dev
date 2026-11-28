@@ -1,9 +1,9 @@
 "use client";
 
 import { Edit, type EditProps } from "@/components/edit";
-import { FormOrderDeleteButton } from "@/components/forms";
 import { MetodoProyeccionForm } from "./form";
 import { normalizeMetodoProyeccionPayload } from "./model";
+import { DuplicateMetodoProyeccionButton } from "./duplicate-button";
 
 export const MetodoProyeccionEdit = ({
   embedded = false,
@@ -19,13 +19,10 @@ export const MetodoProyeccionEdit = ({
     redirect={redirect ?? (embedded ? false : "list")}
     title="Editar método de proyección"
     className="max-w-5xl w-full"
+    contentClassName="max-w-5xl"
     mutationMode="pessimistic"
     transform={normalizeMetodoProyeccionPayload}
-    actions={(
-      <div className="flex justify-end">
-        <FormOrderDeleteButton redirect={redirect ?? (embedded ? false : "list")} />
-      </div>
-    )}
+    actions={<DuplicateMetodoProyeccionButton />}
     showBreadcrumb={!embedded}
     showHeader={!embedded}
   >

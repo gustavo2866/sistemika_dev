@@ -55,6 +55,7 @@ const ListActions = ({ createTo }: { createTo?: string }) => (
 
 const statusClasses = {
   abierto: "border-amber-200 bg-amber-50 text-amber-700",
+  en_cierre: "border-blue-200 bg-blue-50 text-blue-700",
   cerrado: "border-emerald-200 bg-emerald-50 text-emerald-700",
 };
 
@@ -95,6 +96,9 @@ export const ErpCashPeriodoList = ({
       </DateListColumn>
       <NumberListColumn source="movimientos_count" label="Movimientos" className="w-[105px]">
         <ListNumber source="movimientos_count" />
+      </NumberListColumn>
+      <NumberListColumn source="cotizacion_dolar" label="Dólar (ARS/USD)" className="w-[125px]">
+        <ListNumber source="cotizacion_dolar" options={{ minimumFractionDigits: 2, maximumFractionDigits: 6 }} />
       </NumberListColumn>
       <NumberListColumn source="saldos_count" label="Saldos" className="w-[80px]">
         <ListNumber source="saldos_count" />

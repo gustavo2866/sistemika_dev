@@ -3,13 +3,13 @@ from __future__ import annotations
 import logging
 from calendar import monthrange
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
 
 import psycopg
-from sqlalchemy import Integer, cast, func
+from sqlalchemy import Integer, cast, func, or_
 from sqlmodel import Session, select
 
 from app.models.erp.cash_cuenta import ErpCashCuenta
@@ -52,6 +52,8 @@ def build_cash_balance_totals(
     rows: list[Any],
     months: list[dict[str, str]],
     ledger_accounts: dict[int, tuple[str, str]] | None = None,
+    account_currencies: dict[int, str] | None = None,
+    dollar_rates: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     month_keys = [month["key"] for month in months]
     valid_month_keys = set(month_keys)
@@ -98,6 +100,24 @@ def build_cash_balance_totals(
 
     account_rows = []
     for account in sorted(accounts.values(), key=lambda item: item["cuenta_codigo"]):
+        account["moneda"] = (account_currencies or {}).get(account["cuenta_codigo"])
+        if account["moneda"] == "USD":
+            account["saldos_usd"] = {}
+            account["totales_usd"] = {}
+            recorded_months = [key for key in month_keys if account["record_counts"][key] > 0]
+            for field in ("saldo_anterior", "saldo_periodo", "saldo_final"):
+                converted = {}
+                for key in month_keys:
+                    rate = (dollar_rates or {}).get(key, {}).get("valor")
+                    converted[key] = (account[field][key] / Decimal(str(rate))).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP,
+                    ) if rate is not None and account["record_counts"][key] > 0 else None
+                total_months = (recorded_months if field == "saldo_periodo" else
+                    month_keys[:1] if field == "saldo_anterior" else recorded_months[-1:])
+                total_values = [converted[key] for key in total_months]
+                total = sum(total_values, Decimal("0")) if total_values and all(value is not None for value in total_values) else None
+                account["totales_usd"][field] = float(total) if total is not None else None
+                account["saldos_usd"][field] = {key: float(value) if value is not None else None for key, value in converted.items()}
         for field in ("saldo_anterior", "saldo_periodo", "saldo_final"):
             account[field] = {key: float(value) for key, value in account[field].items()}
         account_rows.append(account)
@@ -112,6 +132,26 @@ def build_cash_balance_totals(
     }
 
 
+def get_cash_dollar_rates(session: Session, months: list[dict[str, str]]) -> dict[str, dict[str, Any]]:
+    """Cotización del mes o la última anterior, incluso fuera del rango visible."""
+    rows = session.exec(select(ErpCashPeriodo.fecha_periodo, ErpCashPeriodo.cotizacion_dolar).where(
+        ErpCashPeriodo.fecha_periodo <= date.fromisoformat(months[-1]["start"]),
+        ErpCashPeriodo.deleted_at.is_(None), ErpCashPeriodo.cotizacion_dolar > 0,
+    ).order_by(ErpCashPeriodo.fecha_periodo)).all()
+    rates = {}
+    index = 0
+    latest = None
+    for month in months:
+        while index < len(rows) and rows[index].fecha_periodo <= date.fromisoformat(month["start"]):
+            latest = rows[index]
+            index += 1
+        rates[month["key"]] = {
+            "valor": latest.cotizacion_dolar if latest else None,
+            "periodo": latest.fecha_periodo.strftime("%Y-%m") if latest else None,
+        }
+    return rates
+
+
 def apply_projected_balance_totals(
     panel: dict[str, Any],
     balances: dict[str, Any],
@@ -124,15 +164,21 @@ def apply_projected_balance_totals(
     groups = {group["key"]: group for group in panel["groups"]}
     ingresos = groups["INGRESOS"]["projected_months"]
     egresos = groups["EGRESOS"]["projected_months"]
+    fields = ("saldo_anterior", "saldo_periodo", "saldo_final")
+    balances["real"] = {field: dict(balances[field]) for field in fields}
+    balances["presup"] = {field: {} for field in fields}
     previous_final = Decimal(str(opening_balance or 0))
     projected_months: list[str] = []
 
     for month in panel["months"]:
         month_key = month["key"]
+        movement = Decimal(str(ingresos.get(month_key, 0))) + Decimal(str(egresos.get(month_key, 0)))
+        base = previous_final if period_states.get(month_key) == "ABIERTO" else Decimal(str(
+            balances["real"]["saldo_anterior"].get(month_key, 0)))
+        balances["presup"]["saldo_anterior"][month_key] = float(base)
+        balances["presup"]["saldo_periodo"][month_key] = float(movement)
+        balances["presup"]["saldo_final"][month_key] = float(base + movement)
         if period_states.get(month_key) == "ABIERTO":
-            movement = Decimal(str(ingresos.get(month_key, 0))) + Decimal(
-                str(egresos.get(month_key, 0))
-            )
             balances["saldo_anterior"][month_key] = float(previous_final)
             balances["saldo_periodo"][month_key] = float(movement)
             previous_final += movement
@@ -153,16 +199,18 @@ def _month_key(fecha: date, month_keys: set[str]) -> str:
 
 
 def _group_key(cuenta_cash_id: int | None, cuenta_cash_tipo: str | None) -> str:
+    normalized_type = str(cuenta_cash_tipo or "").strip().upper()
+    # Fondo se reconoce por la cuenta ERP, incluso si la subcuenta bloqueada
+    # deja el renglón sin una cuenta Cash asignada.
+    if normalized_type == "FONDO":
+        return "FONDOS"
     if cuenta_cash_id is None:
         return "SIN_CUENTA"
 
-    normalized_type = str(cuenta_cash_tipo or "").strip().upper()
     if normalized_type == "INGRESO":
         return "INGRESOS"
     if normalized_type == "EGRESO":
         return "EGRESOS"
-    if normalized_type == "FONDO":
-        return "FONDOS"
     return "SIN_CUENTA"
 
 
@@ -199,6 +247,7 @@ def _get_source_ledger_accounts(
 def get_ledger_accounts(
     session: Session,
     account_codes: set[int],
+    *, allow_external: bool = True,
 ) -> dict[int, tuple[str, str]]:
     if not account_codes:
         return {}
@@ -216,7 +265,8 @@ def get_ledger_accounts(
         accounts.setdefault(nro_cuenta, (cod_cuenta, descripcion))
 
     missing_codes = account_codes - accounts.keys()
-    for nro_cuenta, account_data in _get_source_ledger_accounts(frozenset(missing_codes)).items():
+    source_accounts = _get_source_ledger_accounts(frozenset(missing_codes)) if allow_external else {}
+    for nro_cuenta, account_data in source_accounts.items():
         accounts.setdefault(nro_cuenta, account_data)
 
     return accounts
@@ -392,6 +442,7 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
             ErpCashDiario.fecha >= start_date,
             ErpCashDiario.fecha <= end_date,
             ErpCashDiario.deleted_at.is_(None),
+            or_(ErpCashDiario.debe != 0, ErpCashDiario.haber != 0),
         )
         .group_by(
             ErpCashDiario.periodo_anio,
@@ -414,13 +465,12 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
             ErpCashProyectado.fecha_periodo,
             ErpCashCuenta.descripcion.label("cuenta_cash_nombre"),
             ErpCashCuenta.tipo.label("cuenta_cash_tipo"),
-            func.sum(ErpCashProyectado.importe).label("importe"),
+            func.sum(ErpCashProyectado.total_proyectado).label("importe"),
         )
         .join(ErpCashCuenta, ErpCashCuenta.id == ErpCashProyectado.cuenta_cash_id)
         .where(
             ErpCashProyectado.fecha_periodo >= start_date,
             ErpCashProyectado.fecha_periodo <= end_date,
-            ErpCashProyectado.tipo == "PROYECCION",
             ErpCashProyectado.deleted_at.is_(None),
             ErpCashCuenta.deleted_at.is_(None),
         )
@@ -435,7 +485,8 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
             ErpCashProyectado.cuenta_cash_id,
         )
     ).all()
-    fondo_account_codes = set(get_fondo_mappings_by_cuenta(session))
+    fondo_mappings = get_fondo_mappings_by_cuenta(session)
+    fondo_account_codes = set(fondo_mappings)
     start_period = anio * 100 + mes
     end_year, end_month = _shift_month(anio, mes, 11)
     end_period = end_year * 100 + end_month
@@ -468,7 +519,7 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
         ).all()
     account_codes = {int(row.cuenta_codigo) for row in cash_rows}
     account_codes.update(int(row.cuenta_codigo) for row in balance_rows)
-    ledger_accounts_by_number = get_ledger_accounts(session, account_codes)
+    ledger_accounts_by_number = get_ledger_accounts(session, account_codes, allow_external=False)
 
     rows = [
         (
@@ -491,13 +542,24 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
         mes=mes,
         projected_rows=list(projected_rows),
     )
+    dollar_rates = get_cash_dollar_rates(session, months)
+    panel["cotizaciones_dolar"] = {
+        key: {**rate, "valor": float(rate["valor"]) if rate["valor"] is not None else None}
+        for key, rate in dollar_rates.items()
+    }
     balances = build_cash_balance_totals(
         balance_rows,
         months,
         ledger_accounts_by_number,
+        {code: str(mapping.moneda).strip().upper() for code, mapping in fondo_mappings.items()},
+        dollar_rates,
     )
     period_rows = session.exec(
-        select(ErpCashPeriodo.fecha_periodo, ErpCashPeriodo.estado).where(
+        select(
+            ErpCashPeriodo.fecha_periodo,
+            ErpCashPeriodo.estado,
+            ErpCashPeriodo.ultima_sincronizacion,
+        ).where(
             ErpCashPeriodo.fecha_periodo >= start_date,
             ErpCashPeriodo.fecha_periodo <= end_date,
             ErpCashPeriodo.deleted_at.is_(None),
@@ -505,22 +567,29 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
     ).all()
     period_states = {
         f"{fecha_periodo.year:04d}-{fecha_periodo.month:02d}": str(estado).upper()
-        for fecha_periodo, estado in period_rows
+        for fecha_periodo, estado, _ in period_rows
+    }
+    panel["periods"] = {
+        f"{fecha.year:04d}-{fecha.month:02d}": {
+            "estado": str(estado).upper(),
+            "ultima_sincronizacion": ultima.isoformat() if ultima else None,
+        }
+        for fecha, estado, ultima in period_rows
     }
 
     opening_balance = Decimal("0")
     if period_states.get(months[0]["key"]) == "ABIERTO":
-        last_closed_period = session.exec(
+        last_real_period = session.exec(
             select(ErpCashPeriodo.fecha_periodo)
             .where(
                 ErpCashPeriodo.fecha_periodo < start_date,
-                ErpCashPeriodo.estado == "CERRADO",
+                ErpCashPeriodo.estado.in_(["EN_CIERRE", "CERRADO"]),
                 ErpCashPeriodo.deleted_at.is_(None),
             )
             .order_by(ErpCashPeriodo.fecha_periodo.desc())
         ).first()
-        if last_closed_period is not None:
-            closed_period = last_closed_period.year * 100 + last_closed_period.month
+        if last_real_period is not None:
+            closed_period = last_real_period.year * 100 + last_real_period.month
             if fondo_account_codes:
                 saldo_period = (
                     cast(ErpCashSaldo.periodo_anio, Integer) * 100
@@ -541,12 +610,11 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
                 )
 
             previous_projection = session.exec(
-                select(func.coalesce(func.sum(ErpCashProyectado.importe), 0))
+                select(func.coalesce(func.sum(ErpCashProyectado.total_proyectado), 0))
                 .join(ErpCashCuenta, ErpCashCuenta.id == ErpCashProyectado.cuenta_cash_id)
                 .where(
-                    ErpCashProyectado.fecha_periodo > last_closed_period,
+                    ErpCashProyectado.fecha_periodo > last_real_period,
                     ErpCashProyectado.fecha_periodo < start_date,
-                    ErpCashProyectado.tipo == "PROYECCION",
                     ErpCashProyectado.deleted_at.is_(None),
                     ErpCashCuenta.deleted_at.is_(None),
                     func.upper(ErpCashCuenta.tipo).in_(["INGRESO", "EGRESO"]),
@@ -583,12 +651,13 @@ def get_cash_panel_detail(
     start_date = date(anio, mes, 1)
     end_date = date(anio, mes, monthrange(anio, mes)[1])
     statement = (
-        select(ErpCashDiario, ErpCashCuenta.tipo)
+        select(ErpCashDiario, ErpCashCuenta.tipo, ErpCashCuenta.descripcion)
         .join(ErpCashCuenta, ErpCashCuenta.id == ErpCashDiario.cuenta_cash_id, isouter=True)
         .where(
             ErpCashDiario.fecha >= start_date,
             ErpCashDiario.fecha <= end_date,
             ErpCashDiario.deleted_at.is_(None),
+            or_(ErpCashDiario.debe != 0, ErpCashDiario.haber != 0),
         )
         .order_by(
             ErpCashDiario.fecha,
@@ -610,7 +679,7 @@ def get_cash_panel_detail(
     fondo_account_codes = set(get_fondo_mappings_by_cuenta(session))
     movements: list[dict[str, Any]] = []
     total = Decimal("0")
-    for row, cuenta_cash_tipo in session.exec(statement).all():
+    for row, cuenta_cash_tipo, cuenta_cash_nombre in session.exec(statement).all():
         effective_cash_tipo = (
             "Fondo" if row.cuenta_codigo in fondo_account_codes else cuenta_cash_tipo
         )
@@ -631,6 +700,8 @@ def get_cash_panel_detail(
                 "nro_asiento": row.nro_asiento,
                 "nro_renglon": row.nro_renglon,
                 "cuenta_codigo": row.cuenta_codigo,
+                "cuenta_cash_id": row.cuenta_cash_id,
+                "cuenta_cash_nombre": cuenta_cash_nombre,
                 "tipo_subcuenta": row.tipo_subcuenta,
                 "nro_subcuenta": row.nro_subcuenta,
                 "descripcion": row.descripcion,

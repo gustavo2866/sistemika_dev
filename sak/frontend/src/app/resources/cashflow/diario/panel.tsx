@@ -1,21 +1,26 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNotify } from "ra-core";
-import { BarChart3, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleEllipsis, DollarSign, FileDown, FileSpreadsheet, FileUp, Landmark, PencilLine, RefreshCw, RotateCcw, TrendingDown, TrendingUp, WalletCards } from "lucide-react";
+import { BarChart3, Calculator, ChevronDown, ChevronLeft, ChevronRight, CircleEllipsis, DollarSign, FileDown, FileSpreadsheet, FileUp, Landmark, PencilLine, RefreshCw, RotateCcw, TrendingDown, TrendingUp, WalletCards, Waypoints } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { FinancialKpiCards } from "@/components/financial-kpi-cards";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { apiUrl } from "@/lib/dataProvider";
 import { cn } from "@/lib/utils";
+import { CashMovementDetailDialog, type CashMovementDetailTarget } from "./movement-detail-dialog";
 import { CashProjectionQuickEditDialog } from "../proyectado";
+import { CashAccountMappingsDialog } from "../maps/account-mappings-dialog";
+import type { ErpCashPeriodoEstado } from "../periodos/model";
+import { fetchCashProjectionHorizon } from "../proyectado/horizon";
 
 type Month = { key: string; label: string; start: string; end: string };
 type LedgerAccountRow = {
@@ -53,6 +58,9 @@ type BalanceAccountRow = {
   saldo_periodo: Record<string, number>;
   saldo_final: Record<string, number>;
   record_counts: Record<string, number>;
+  moneda?: string | null;
+  saldos_usd?: Record<BalanceField, Record<string, number | null>>;
+  totales_usd?: Record<BalanceField, number | null>;
 };
 type BalanceField = "saldo_anterior" | "saldo_periodo" | "saldo_final";
 type BalanceDetailTarget = {
@@ -62,6 +70,11 @@ type BalanceDetailTarget = {
 };
 type PanelResponse = {
   periodo: string;
+  cotizaciones_dolar?: Record<string, { valor: number | null; periodo: string | null }>;
+  periods: Record<string, {
+    estado: ErpCashPeriodoEstado;
+    ultima_sincronizacion: string | null;
+  }>;
   months: Month[];
   groups: GroupRow[];
   totals: Record<string, number>;
@@ -73,54 +86,16 @@ type PanelResponse = {
     record_counts: Record<string, number>;
     accounts: BalanceAccountRow[];
     projected_months: string[];
+    real?: Record<BalanceField, Record<string, number>>;
+    presup?: Record<BalanceField, Record<string, number>>;
   };
-};
-type DetailMovement = {
-  id: number;
-  empresa_id: number;
-  fecha: string;
-  tipo_asiento?: string | null;
-  nro_asiento?: string | null;
-  nro_renglon?: string | null;
-  cuenta_codigo: number;
-  tipo_subcuenta?: string | null;
-  nro_subcuenta?: string | null;
-  descripcion?: string | null;
-  debe: number;
-  haber: number;
-  importe: number;
-};
-type PanelDetailResponse = {
-  periodo: string;
-  movement_count: number;
-  movements: DetailMovement[];
-  total: number;
-};
-type DetailTarget = {
-  month: string;
-  title: string;
-  scope: "total" | "group" | "account" | "ledger";
-  groupKey?: GroupRow["key"];
-  cuentaCashId?: number | null;
-  cuentaCodigo?: number;
-  importeMode?: "cash" | "saldo";
 };
 type ProjectionEditTarget = {
   cuentaCashId: number;
   cuentaCashNombre: string;
   startYear?: number;
 };
-const DETAIL_SCOPE_LABELS: Record<DetailTarget["scope"], string> = {
-  total: "Total del período",
-  group: "Grupo Cash",
-  account: "Cuenta financiera",
-  ledger: "Cuenta contable",
-};
 const DEFAULT_PERIOD = "2026-01";
-const currentPeriod = () => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-};
 
 const periodToDate = (period: string) => {
   const [year, month] = period.split("-").map(Number);
@@ -136,8 +111,10 @@ const movePeriod = (period: string, offset: number) => {
   return dateToPeriod(value);
 };
 
-const formatPeriodLabel = (period: string) =>
-  new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(periodToDate(period));
+const formatPeriodLabel = (period: string) => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])(?:-\d{2})?$/.test(period)) return "—";
+  return new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(periodToDate(period));
+};
 
 const formatMonthColumn = (period: string) =>
   new Intl.DateTimeFormat("es-AR", { month: "short", year: "2-digit" })
@@ -155,11 +132,6 @@ const formatExactAmount = (value: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value || 0);
-
-const formatDate = (value: string) => {
-  const [year, month, day] = value.split("-");
-  return `${day}/${month}/${year}`;
-};
 
 const escapeXml = (value: unknown) => String(value ?? "")
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
@@ -186,74 +158,6 @@ const downloadXls = (xml: string, fileName: string) => {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
-const exportDetailToXls = (target: DetailTarget, detail: PanelDetailResponse) => {
-  const scopeLabel = DETAIL_SCOPE_LABELS[target.scope];
-  const rows = detail.movements.map((movement) => {
-    const asiento = [movement.tipo_asiento, movement.nro_asiento, movement.nro_renglon]
-      .filter(Boolean)
-      .join(" / ");
-    const subcuenta = [movement.tipo_subcuenta, movement.nro_subcuenta]
-      .filter(Boolean)
-      .join(" / ");
-    return `
-      <Row>
-        <Cell ss:StyleID="Date"><Data ss:Type="DateTime">${escapeXml(`${movement.fecha}T00:00:00.000`)}</Data></Cell>
-        <Cell><Data ss:Type="Number">${movement.empresa_id}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(asiento || "-")}</Data></Cell>
-        <Cell><Data ss:Type="Number">${movement.cuenta_codigo}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(subcuenta || "-")}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(movement.descripcion || "-")}</Data></Cell>
-        <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.debe}</Data></Cell>
-        <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.haber}</Data></Cell>
-        <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.importe}</Data></Cell>
-      </Row>`;
-  }).join("");
-
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles>
-  <Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10"/></Style>
-  <Style ss:ID="Title"><Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#334155" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="Meta"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#475569"/></Style>
-  <Style ss:ID="Header"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0F766E" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="Date"><NumberFormat ss:Format="dd/mm/yyyy"/></Style>
-  <Style ss:ID="Amount"><NumberFormat ss:Format="#,##0.00;[Red]-#,##0.00"/></Style>
-  <Style ss:ID="TotalLabel"><Alignment ss:Horizontal="Right"/><Font ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="TotalAmount"><Font ss:Bold="1"/><Interior ss:Color="#E2E8F0" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00;[Red]-#,##0.00"/></Style>
- </Styles>
- <Worksheet ss:Name="Movimientos">
-  <Table>
-   <Column ss:Width="75"/><Column ss:Width="45"/><Column ss:Width="120"/><Column ss:Width="65"/><Column ss:Width="100"/><Column ss:Width="280"/><Column ss:Width="90"/><Column ss:Width="90"/><Column ss:Width="90"/>
-   <Row ss:Height="24"><Cell ss:StyleID="Title" ss:MergeAcross="8"><Data ss:Type="String">${escapeXml(target.title)}</Data></Cell></Row>
-   <Row><Cell ss:StyleID="Meta" ss:MergeAcross="8"><Data ss:Type="String">Período: ${escapeXml(target.month)} · Nivel: ${escapeXml(scopeLabel)} · Movimientos: ${detail.movement_count}</Data></Cell></Row>
-   <Row ss:Height="8"/>
-   <Row ss:Height="22">
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Fecha</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Empresa</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Asiento / renglón</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Cuenta</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Subcuenta</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Descripción</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Debe</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Haber</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Importe</Data></Cell>
-   </Row>${rows}
-   <Row>
-    <Cell ss:StyleID="TotalLabel" ss:MergeAcross="7"><Data ss:Type="String">Total</Data></Cell>
-    <Cell ss:StyleID="TotalAmount"><Data ss:Type="Number">${detail.total}</Data></Cell>
-   </Row>
-  </Table>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane><ActivePane>2</ActivePane><ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios></WorksheetOptions>
- </Worksheet>
-</Workbook>`;
-
-  downloadXls(xml, `cash_${target.month}_${safeFileName(target.title) || "detalle"}.xls`);
 };
 
 const exportBalanceDetailToXls = (
@@ -380,62 +284,43 @@ const fetchPanel = async (periodo: string): Promise<PanelResponse> => {
   const token = localStorage.getItem("auth_token");
   const response = await fetch(
     `${apiUrl}/erp/cash/panel?periodo=${encodeURIComponent(periodo)}`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : undefined },
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal: AbortSignal.timeout(30_000),
+    },
   );
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.detail || "No se pudo cargar el panel Cash");
   return payload as PanelResponse;
 };
 
-const fetchPanelDetail = async (target: DetailTarget): Promise<PanelDetailResponse> => {
-  const token = localStorage.getItem("auth_token");
-  const params = new URLSearchParams({ periodo: target.month });
-  if (target.groupKey) params.set("group_key", target.groupKey);
-  if (
-    (target.scope === "account" || target.scope === "ledger")
-    && Object.prototype.hasOwnProperty.call(target, "cuentaCashId")
-  ) {
-    params.set("cuenta_cash_id", target.cuentaCashId == null ? "null" : String(target.cuentaCashId));
-  }
-  if (target.cuentaCodigo != null) params.set("cuenta_codigo", String(target.cuentaCodigo));
-  if (target.importeMode) params.set("importe_mode", target.importeMode);
-
-  const response = await fetch(`${apiUrl}/erp/cash/panel/detail?${params}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || "No se pudo cargar el detalle contable");
-  return payload as PanelDetailResponse;
-};
-
 const MonthAmountButton = ({
   value,
   projectedValue,
+  activeValue,
   onClick,
   allowZero = false,
   title = "Ver asientos que componen el importe",
+  inverse = false,
+  realMissing = false,
 }: {
   value: number;
   projectedValue?: number;
+  activeValue?: "real" | "projected";
   onClick: () => void;
   allowZero?: boolean;
   title?: string;
+  inverse?: boolean;
+  realMissing?: boolean;
 }) => {
   const amount = (
-    <span className="flex flex-col items-end leading-tight">
-      <span>{formatAmount(value)}</span>
-      {projectedValue !== undefined ? (
-        <span className="mt-0.5 text-[8px] font-medium text-sky-700/80 dark:text-sky-300/80">
-          ({formatAmount(projectedValue)})
-        </span>
-      ) : null}
-    </span>
+    <AmountWithProjection value={value} projectedValue={projectedValue} activeValue={activeValue} inverse={inverse} realMissing={realMissing} />
   );
   if (!value && !allowZero) return amount;
   return (
     <button
       type="button"
-      className="w-full rounded-md px-1 py-0.5 text-right transition-colors hover:bg-white/80 hover:text-slate-950 hover:shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring dark:hover:bg-slate-900/80 dark:hover:text-white"
+      className={cn("w-full rounded-md px-1 py-0.5 text-right transition-colors hover:shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring", inverse ? "hover:bg-white/10" : "hover:bg-white/80 hover:text-slate-950 dark:hover:bg-slate-900/80 dark:hover:text-white")}
       onClick={onClick}
       title={title}
     >
@@ -447,32 +332,71 @@ const MonthAmountButton = ({
 const AmountWithProjection = ({
   value,
   projectedValue,
+  activeValue,
+  inverse = false,
+  realMissing = false,
 }: {
   value: number;
   projectedValue?: number;
-}) => (
-  <span className="flex flex-col items-end leading-tight">
-    <span>{formatAmount(value)}</span>
-    {projectedValue !== undefined ? (
-      <span className="mt-0.5 text-[8px] font-medium text-sky-700/80 dark:text-sky-300/80">
-        ({formatAmount(projectedValue)})
-      </span>
-    ) : null}
+  activeValue?: "real" | "projected";
+  inverse?: boolean;
+  realMissing?: boolean;
+}) => projectedValue === undefined ? (
+  <span>{formatAmount(value)}</span>
+) : (
+  <span className="grid w-full grid-rows-2 gap-y-0.5 whitespace-nowrap text-[10px] leading-4 tabular-nums">
+    <span title={realMissing ? "Sin datos reales sincronizados" : activeValue === "real" ? "Real utilizado para calcular el saldo" : "Real"} className={cn("h-4 rounded-sm px-0.5 text-right", inverse ? value < 0 ? "text-rose-200" : "text-white" : value < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "real" && (inverse ? "bg-white/15" : "bg-slate-200/70 dark:bg-slate-700/60"))}>
+      {realMissing ? "—" : formatAmount(value).replace(/ M$/, "")}
+    </span>
+    <span title={activeValue === "projected" ? "Proyectado utilizado para calcular el saldo" : "Proyectado"} className={cn("h-4 rounded-sm px-0.5 text-right", inverse ? projectedValue < 0 ? "text-rose-200" : "text-white" : projectedValue < 0 ? "text-rose-700 dark:text-rose-400" : "text-foreground", activeValue === "projected" ? inverse ? "bg-white/15" : "bg-slate-200/70 dark:bg-slate-700/60" : inverse ? "bg-white/5" : "bg-slate-100/50 dark:bg-slate-800/30")}>
+      {formatAmount(projectedValue).replace(/ M$/, "")}
+    </span>
+  </span>
+);
+
+const ProjectionRowLabels = ({ inverse = false }: { inverse?: boolean }) => (
+  <span className={cn("ml-auto grid shrink-0 grid-rows-2 gap-y-0.5 pl-2 text-right text-[10px] font-medium leading-4", inverse ? "text-white/70" : "text-muted-foreground")}>
+    <span className="h-4">Real</span>
+    <span className="h-4">Presup</span>
   </span>
 );
 
 export const ErpCashPanel = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const notify = useNotify();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [periodo, setPeriodo] = useState(DEFAULT_PERIOD);
+  const horizonQuery = useQuery({ queryKey: ["cash-projection-horizon"], queryFn: fetchCashProjectionHorizon });
+  const [selectedPeriod, setPeriodo] = useState<string | null>(null);
+  const operationalPeriod = horizonQuery.data?.proyeccion_desde.slice(0, 7);
+  const periodo = selectedPeriod ?? operationalPeriod ?? DEFAULT_PERIOD;
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
-  const [syncProgress, setSyncProgress] = useState<number | null>(null);
+  const [rebuilding, setRebuilding] = useState(false);
+  const [rebuildOpen, setRebuildOpen] = useState(false);
+  const [rebuildFrom, setRebuildFrom] = useState("");
   const [budgetAction, setBudgetAction] = useState<"export" | "import" | null>(null);
   const budgetFileInputRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(DEFAULT_EXPANDED_GROUPS));
-  const [detailTarget, setDetailTarget] = useState<DetailTarget | null>(null);
+  const [detailTarget, setDetailTarget] = useState<CashMovementDetailTarget | null>(null);
   const [balanceDetailTarget, setBalanceDetailTarget] = useState<BalanceDetailTarget | null>(null);
   const [projectionEditTarget, setProjectionEditTarget] = useState<ProjectionEditTarget | null>(null);
+  const [mappingTarget, setMappingTarget] = useState<{ accountNumber: number; accountName: string } | null>(null);
+  const renderMappingButton = (accountNumber: number, accountName: string) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-5 shrink-0 text-slate-400 hover:text-sky-700 dark:hover:text-sky-300"
+      title="Ver mapeos de la cuenta ERP"
+      aria-label={`Ver mapeos de ${accountNumber} — ${accountName}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        setMappingTarget({ accountNumber, accountName });
+      }}
+    >
+      <Waypoints className="size-3.5" />
+    </Button>
+  );
   useEffect(() => {
     const accountId = Number(searchParams.get("projection_account_id"));
     const accountName = searchParams.get("projection_account_name");
@@ -492,20 +416,21 @@ export const ErpCashPanel = () => {
     nextParams.delete("projection_account_id");
     nextParams.delete("projection_account_name");
     nextParams.delete("projection_start_year");
+    nextParams.delete("projection_draft");
     setSearchParams(nextParams, { replace: true });
   };
   const query = useQuery({
     queryKey: ["erp-cash-panel", periodo],
     queryFn: () => fetchPanel(periodo),
-    enabled: Boolean(periodo),
+    enabled: Boolean(operationalPeriod),
   });
-  const detailQuery = useQuery({
-    queryKey: ["erp-cash-panel-detail", detailTarget],
-    queryFn: () => fetchPanelDetail(detailTarget!),
-    enabled: detailTarget !== null,
-  });
+  const rebuildPeriodsPending = horizonQuery.isPending;
+  const defaultRebuildPeriod = horizonQuery.data?.proyeccion_desde.slice(0, 7);
   const data = query.data;
   const positionedYear = periodToDate(periodo).getFullYear();
+  const rebuildEndPeriod = horizonQuery.data?.proyeccion_hasta.slice(0, 7) ?? "";
+  const validRebuildFrom = /^\d{4}-(0[1-9]|1[0-2])$/.test(rebuildFrom)
+    && rebuildFrom >= "2025-12" && rebuildFrom <= rebuildEndPeriod;
   const columnCount = (data?.months.length ?? 0) + 2;
   const flowGroups = data?.groups.filter((group) => group.key !== "FONDOS") ?? [];
   const hasFlowMovements = flowGroups.some((group) => group.accounts.length > 0);
@@ -545,7 +470,6 @@ export const ErpCashPanel = () => {
   const balanceDetailTotal = balanceDetailTarget
     ? (data?.balances[balanceDetailTarget.field][balanceDetailTarget.month] ?? 0)
     : 0;
-  const detailScopeLabel = detailTarget ? DETAIL_SCOPE_LABELS[detailTarget.scope] : "";
 
   const selectPeriod = (nextPeriod: string) => {
     setPeriodo(nextPeriod);
@@ -555,45 +479,39 @@ export const ErpCashPanel = () => {
     setProjectionEditTarget(null);
   };
 
-  const handleSync = async () => {
-    const currentYear = new Date().getFullYear();
-    const firstPeriod = `${currentYear}-01`;
-    const lastPeriod = `${currentYear + 1}-12`;
-    if (!window.confirm(
-      `Se sincronizarán y reemplazarán los movimientos y saldos desde ${firstPeriod} hasta ${lastPeriod}. ¿Continuar?`,
-    )) {
+  const openRebuildDialog = () => {
+    if (horizonQuery.error) {
+      notify("No se pudieron cargar los períodos para actualizar Cash", { type: "error" });
       return;
     }
+    setRebuildFrom(defaultRebuildPeriod && defaultRebuildPeriod >= "2025-12" ? defaultRebuildPeriod : "2025-12");
+    setRebuildOpen(true);
+  };
 
-    setSyncProgress(0);
-    let syncingPeriod = firstPeriod;
+  const handleRebuild = async () => {
+    if (!validRebuildFrom || rebuilding) return;
+
+    setRebuilding(true);
     try {
       const token = localStorage.getItem("auth_token");
-      for (let monthOffset = 0; monthOffset < 24; monthOffset += 1) {
-        syncingPeriod = movePeriod(firstPeriod, monthOffset);
-        const response = await fetch(`${apiUrl}/erp/cash/diario/sync`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({ periodo: syncingPeriod }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(result.detail || `No se pudo sincronizar ${syncingPeriod}`);
-        }
-        setSyncProgress(monthOffset + 1);
-      }
-
-      await query.refetch();
-      notify(`Sincronización completada: ${firstPeriod} a ${lastPeriod}`, { type: "success" });
+      const response = await fetch(`${apiUrl}/erp/cash/rebuild`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ periodo_desde: rebuildFrom, incluir_cerrados: true }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.detail || "No se pudo actualizar Cash");
+      setRebuildOpen(false);
+      const summary = `Cash actualizado: ${result.periodos_reales_reconstruidos} períodos con movimientos y saldos (${result.periodos_cerrados_reconstruidos} cerrados), ${result.proyecciones_calculadas} proyecciones recalculadas.`;
+      const differences = result.conciliacion?.diferencias ?? 0;
+      notify(differences > 0
+        ? `${summary} Atención: ${differences} diferencias de conciliación entre asientos, movimientos y saldos.`
+        : summary, { type: differences > 0 ? "warning" : "success" });
+      void query.refetch();
     } catch (error) {
-      await query.refetch();
-      const message = error instanceof Error ? error.message : "Error de sincronización";
-      notify(`La sincronización se detuvo en ${syncingPeriod}: ${message}`, { type: "error" });
+      notify(error instanceof Error ? error.message : "No se pudo actualizar Cash", { type: "error" });
     } finally {
-      setSyncProgress(null);
+      setRebuilding(false);
     }
   };
 
@@ -675,6 +593,43 @@ export const ErpCashPanel = () => {
     });
   };
 
+  const renderSublevel = (rows: ReactNode, label: string) => (
+    <tr>
+      <td colSpan={columnCount} className="p-0">
+        <div
+          className="max-h-[min(32vh,18rem)] overflow-y-auto overscroll-y-contain [scrollbar-width:thin]"
+          role="region"
+          aria-label={`Detalle de ${label}`}
+          tabIndex={0}
+        >
+          <table className="w-full table-fixed border-collapse text-[10px]" aria-label={`Cuentas de ${label}`}>
+            <colgroup>
+              <col className="w-[360px]" />
+              {data?.months.map((month) => <col key={month.key} className="w-[72px]" />)}
+              <col />
+            </colgroup>
+            <tbody>{rows}</tbody>
+          </table>
+        </div>
+      </td>
+    </tr>
+  );
+
+  const renderUsdBalance = (account: BalanceAccountRow, field: BalanceField, month?: string, inUnits = false) => {
+    if (account.moneda !== "USD" || (month && !(account.record_counts[month] > 0))) return null;
+    const value = month ? account.saldos_usd?.[field][month] : account.totales_usd?.[field];
+    const rate = month ? data?.cotizaciones_dolar?.[month] : undefined;
+    const title = rate?.valor && rate.periodo
+      ? `1 USD = ${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 6 }).format(rate.valor)} ARS · cotización de ${formatPeriodLabel(rate.periodo)}`
+      : month ? "No hay cotización del dólar cargada para este mes ni para meses anteriores"
+      : field === "saldo_periodo" ? "Suma de los importes en USD, convertidos con la cotización aplicable a cada mes"
+      : "Equivalente en USD del saldo del período correspondiente";
+    return <span className="block whitespace-nowrap text-[9px] font-normal leading-tight text-sky-700 dark:text-sky-400"
+      title={value == null ? title : `US$ ${formatExactAmount(value)} · ${title}`}>
+      {value == null ? "Sin cotización" : `US$ ${formatExactAmount(inUnits ? value : value / 1000)}${inUnits ? "" : " mil"}`}
+    </span>;
+  };
+
   const renderBalanceRow = (
     field: BalanceField,
     label: string,
@@ -689,6 +644,15 @@ export const ErpCashPanel = () => {
     const presentation = BALANCE_PRESENTATION[field];
     const BalanceIcon = presentation.icon;
     const isFinalBalance = field === "saldo_final";
+    const realSeries = data.balances.real?.[field] ?? data.balances[field];
+    const budgetSeries = data.balances.presup?.[field];
+    const seriesTotal = (series: Record<string, number>, real = false) => {
+      if (field === "saldo_periodo") return data.months.reduce((sum, month) => sum + (series[month.key] ?? 0), 0);
+      const month = field === "saldo_anterior" ? data.months[0] : real
+        ? [...data.months].reverse().find((month) => (data.balances.record_counts[month.key] ?? 0) > 0)
+        : data.months.at(-1);
+      return month ? series[month.key] ?? 0 : 0;
+    };
 
     const accountTotal = (account: BalanceAccountRow) => {
       if (field === "saldo_periodo") {
@@ -729,17 +693,19 @@ export const ErpCashPanel = () => {
                 <BalanceIcon className="size-3.5" />
               </span>
               <span className="truncate tracking-[0.015em]">{label}</span>
-              <span className={cn(
-                "ml-auto rounded-full border px-1.5 py-0.5 text-[8px] font-medium",
-                isFinalBalance ? "border-white/25 bg-white/10 text-white" : presentation.badgeClassName,
-              )}>
-                {fondoBalanceAccounts.length} ctas.
-              </span>
+              <ProjectionRowLabels inverse={isFinalBalance} />
             </button>
           </td>
           {data.months.map((month) => {
-            const value = data.balances[field][month.key] ?? 0;
+            const value = realSeries[month.key] ?? 0;
             const isProjected = projectedBalanceMonths.has(month.key);
+            const amountProps = {
+              value,
+              projectedValue: budgetSeries?.[month.key],
+              activeValue: isProjected ? "projected" as const : data.periods?.[month.key] ? "real" as const : undefined,
+              inverse: isFinalBalance,
+              realMissing: !(data.balances.record_counts[month.key] > 0),
+            };
             return (
               <td key={month.key} className={cn(
                 "border-r px-1 py-2 text-right text-[9px] font-semibold tabular-nums",
@@ -748,11 +714,11 @@ export const ErpCashPanel = () => {
                   : "border-slate-200/70 dark:border-slate-800",
                 !isFinalBalance && value < 0 && "text-rose-700 dark:text-rose-400",
               )}>
-                {isProjected ? (
-                  <span>{formatAmount(value)}</span>
+                {isProjected || !data.balances.record_counts[month.key] ? (
+                  <AmountWithProjection {...amountProps} />
                 ) : (
                   <MonthAmountButton
-                    value={value}
+                    {...amountProps}
                     allowZero={(data.balances.record_counts[month.key] ?? 0) > 0}
                     title="Ver saldo por cuenta"
                     onClick={() => setBalanceDetailTarget({ month: month.key, field, label })}
@@ -762,10 +728,13 @@ export const ErpCashPanel = () => {
             );
           })}
           <td className={cn(totalClassName, !isFinalBalance && total < 0 && "text-rose-700")}>
-            {formatAmount(total)}
+            <AmountWithProjection value={budgetSeries ? seriesTotal(realSeries, true) : total}
+              projectedValue={budgetSeries ? seriesTotal(budgetSeries) : undefined} inverse={isFinalBalance}
+              realMissing={field === "saldo_anterior" ? !data.balances.record_counts[data.months[0]?.key]
+                : !Object.values(data.balances.record_counts).some((count) => count > 0)} />
           </td>
         </tr>
-        {isExpanded ? fondoBalanceAccounts.map((account) => {
+        {isExpanded ? renderSublevel(fondoBalanceAccounts.map((account) => {
           const valueTotal = accountTotal(account);
           const ledgerLabel = `${account.cuenta_codigo} — ${account.cuenta_nombre}`;
           const ledgerTitle = account.cuenta_contable_codigo
@@ -774,9 +743,9 @@ export const ErpCashPanel = () => {
           return (
             <tr key={`${rowKey}:${account.cuenta_codigo}`} className="border-t border-slate-100 bg-white/70 transition-colors hover:bg-slate-50 dark:border-slate-900 dark:bg-slate-950/30 dark:hover:bg-slate-900/50">
               <td className="border-r px-2 py-1.5 pl-10 text-[9px]">
-                <span className="flex items-center gap-2 truncate" title={ledgerTitle}>
+                <span className="flex items-center gap-1.5">
                   <span className="size-1.5 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
-                  {ledgerLabel}
+                  <span className="min-w-0 flex-1 truncate" title={ledgerTitle}>{ledgerLabel}</span>
                 </span>
               </td>
               {data.months.map((month) => {
@@ -786,7 +755,7 @@ export const ErpCashPanel = () => {
                   <td key={month.key} className={cn("border-r border-slate-100 px-1 py-1.5 text-right text-[9px] tabular-nums dark:border-slate-900", value < 0 && "text-rose-700 dark:text-rose-400")}>                
                     {isProjected ? (
                       "—"
-                    ) : field === "saldo_periodo" ? (
+                    ) : field === "saldo_periodo" || field === "saldo_final" ? (
                       <MonthAmountButton
                         value={value}
                         allowZero={(account.record_counts[month.key] ?? 0) > 0}
@@ -803,15 +772,17 @@ export const ErpCashPanel = () => {
                     ) : (
                       formatAmount(value)
                     )}
+                    {!isProjected && renderUsdBalance(account, field, month.key)}
                   </td>
                 );
               })}
               <td className={cn("sticky right-0 z-10 border-l bg-background px-2 py-1.5 text-right text-[9px] font-medium tabular-nums", valueTotal < 0 && "text-rose-700")}>
                 {formatAmount(valueTotal)}
+                {renderUsdBalance(account, field)}
               </td>
             </tr>
           );
-        }) : null}
+        }), label) : null}
       </Fragment>
     );
   };
@@ -823,7 +794,7 @@ export const ErpCashPanel = () => {
           <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">CashFlow</p>
           <h1 className="text-xl font-semibold">Panel Cash</h1>
           <p className="text-[10px] capitalize text-muted-foreground">
-            {formatPeriodLabel(periodo)} a {formatPeriodLabel(movePeriod(periodo, 11))}
+            {operationalPeriod ? `${formatPeriodLabel(periodo)} a ${formatPeriodLabel(movePeriod(periodo, 11))}` : "Cargando período operativo…"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -860,19 +831,22 @@ export const ErpCashPanel = () => {
               <ChevronRight className="size-3" />
             </Button>
           </div>
-          <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => selectPeriod(currentPeriod())}>
-            <RotateCcw className="mr-1 size-3.5" />Hoy
+          <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" disabled={!operationalPeriod} onClick={() => {
+            if (operationalPeriod) selectPeriod(operationalPeriod);
+            setPeriodo(null);
+          }}>
+            <RotateCcw className="mr-1 size-3.5" />Período operativo
           </Button>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-8 text-xs"
-            onClick={handleSync}
-            disabled={syncProgress !== null || query.isFetching}
+            onClick={openRebuildDialog}
+            disabled={rebuilding || query.isFetching || rebuildPeriodsPending}
           >
-            <RefreshCw className={cn("mr-1 size-3.5", (syncProgress !== null || query.isFetching) && "animate-spin")} />
-            {syncProgress !== null ? `Actualizando ${syncProgress}/24` : "Actualizar"}
+            <RefreshCw className={cn("mr-1 size-3.5", (rebuilding || query.isFetching) && "animate-spin")} />
+            {rebuilding ? "Actualizando…" : query.isFetching ? "Cargando panel…" : "Actualizar Cash"}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -943,19 +917,33 @@ export const ErpCashPanel = () => {
           <thead className="bg-slate-600 text-[9px] uppercase tracking-[0.08em] text-white dark:bg-slate-700">
             <tr>
               <th className="border-r border-slate-500 px-3 py-2.5 text-left font-semibold dark:border-slate-600">Cuenta Cash</th>
-              {data?.months.map((month) => (
-                <th key={month.key} className="border-r border-slate-500 px-0.5 py-2.5 text-center text-[8px] font-semibold dark:border-slate-600" title={`${month.start} a ${month.end}`}>
-                  {formatMonthColumn(month.key)}
-                </th>
-              ))}
+              {data?.months.map((month) => {
+                const period = data.periods?.[month.key];
+                const isClosing = period?.estado === "EN_CIERRE";
+                const lastSync = period?.ultima_sincronizacion
+                  ? new Date(period.ultima_sincronizacion).toLocaleString("es-AR")
+                  : "sin registro";
+                return (
+                  <th
+                    key={month.key}
+                    className={cn(
+                      "border-r border-slate-500 px-0.5 py-2.5 text-center text-[8px] font-semibold dark:border-slate-600",
+                      isClosing && "bg-amber-700 text-amber-50 ring-1 ring-inset ring-amber-300/60 dark:bg-amber-800",
+                    )}
+                    title={`${month.start} a ${month.end}${isClosing ? " · En cierre" : ""}${period ? ` · Última sincronización: ${lastSync}` : ""}`}
+                  >
+                    {formatMonthColumn(month.key)}
+                  </th>
+                );
+              })}
               <th className="sticky right-0 z-20 border-l border-slate-500 bg-slate-600 px-2 py-2.5 text-center font-bold text-white dark:border-slate-600 dark:bg-slate-700">TOTAL (M)</th>
             </tr>
           </thead>
           <tbody>
-            {query.isLoading ? (
+            {horizonQuery.isPending || query.isLoading ? (
               <tr><td colSpan={columnCount} className="p-8 text-center text-sm text-muted-foreground">Cargando panel…</td></tr>
-            ) : query.error ? (
-              <tr><td colSpan={columnCount} className="p-8 text-center text-sm text-destructive">{query.error instanceof Error ? query.error.message : "No se pudo cargar el panel"}</td></tr>
+            ) : horizonQuery.error || query.error ? (
+              <tr><td colSpan={columnCount} className="p-8 text-center text-sm text-destructive">{(horizonQuery.error ?? query.error)?.message ?? "No se pudo cargar el panel"}</td></tr>
             ) : !data || (!hasFlowMovements && !hasBalanceData) ? (
               <tr><td colSpan={columnCount} className="p-8 text-center text-sm text-muted-foreground">No hay movimientos Cash para el período.</td></tr>
             ) : (
@@ -971,7 +959,6 @@ export const ErpCashPanel = () => {
                 const groupRowKey = `group:${group.key}`;
                 const isGroupExpanded = expanded.has(groupRowKey);
                 const GroupToggleIcon = isGroupExpanded ? ChevronDown : ChevronRight;
-                const movementCount = group.accounts.reduce((count, account) => count + account.movement_count, 0);
                 const presentation = GROUP_PRESENTATION[group.key];
                 const GroupIcon = presentation.icon;
                 return (
@@ -984,7 +971,7 @@ export const ErpCashPanel = () => {
                             <GroupIcon className="size-3.5" />
                           </span>
                           <span className="truncate tracking-[0.015em]">{group.label}</span>
-                          <span className={cn("ml-auto rounded-full border px-1.5 py-0.5 text-[8px] font-medium", presentation.badgeClassName)}>{movementCount}</span>
+                          {group.key === "INGRESOS" || group.key === "EGRESOS" ? <ProjectionRowLabels /> : null}
                         </button>
                       </td>
                       {data.months.map((month) => (
@@ -992,6 +979,7 @@ export const ErpCashPanel = () => {
                           <MonthAmountButton
                             value={group.months[month.key]}
                             projectedValue={group.key === "INGRESOS" || group.key === "EGRESOS" ? group.projected_months[month.key] : undefined}
+                            activeValue={data.periods?.[month.key]?.estado === "ABIERTO" ? "projected" : data.periods?.[month.key] ? "real" : undefined}
                             onClick={() => setDetailTarget({
                               month: month.key,
                               title: group.label,
@@ -1008,7 +996,7 @@ export const ErpCashPanel = () => {
                         />
                       </td>
                     </tr>
-                    {isGroupExpanded ? group.accounts.map((account) => {
+                    {isGroupExpanded ? renderSublevel(group.accounts.map((account) => {
                       const accountRowKey = `account:${group.key}:${account.cuenta_cash_id ?? "unmapped"}`;
                       const isAccountExpanded = expanded.has(accountRowKey);
                       const AccountToggleIcon = isAccountExpanded ? ChevronDown : ChevronRight;
@@ -1034,12 +1022,25 @@ export const ErpCashPanel = () => {
                                       cuentaCashNombre: account.cuenta_cash_nombre,
                                     })}
                                   >
+                                    <Calculator className="size-3.5" />
+                                  </Button>
+                                ) : null}
+                                {account.cuenta_cash_id != null ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-6 shrink-0 text-sky-700 hover:bg-sky-100 hover:text-sky-800 dark:text-sky-300 dark:hover:bg-sky-950"
+                                    title="Editar cuenta Cash"
+                                    aria-label={`Editar cuenta Cash ${account.cuenta_cash_nombre}`}
+                                    onClick={() => navigate(`/cashflow/setup/cuentas/edit/${account.cuenta_cash_id}?returnTo=${encodeURIComponent(`${location.pathname}${location.search}`)}`, {
+                                      state: { returnTo: `${location.pathname}${location.search}` },
+                                    })}
+                                  >
                                     <PencilLine className="size-3.5" />
                                   </Button>
                                 ) : null}
-                                <span className="ml-auto rounded-full bg-slate-100 px-1.5 py-0.5 text-[8px] font-normal text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                                  {account.ledger_accounts.length} ctas.
-                                </span>
+                                {group.key === "INGRESOS" || group.key === "EGRESOS" ? <ProjectionRowLabels /> : null}
                               </div>
                             </td>
                             {data.months.map((month) => (
@@ -1047,6 +1048,7 @@ export const ErpCashPanel = () => {
                                 <MonthAmountButton
                                   value={account.months[month.key]}
                                   projectedValue={group.key === "INGRESOS" || group.key === "EGRESOS" ? account.projected_months[month.key] : undefined}
+                                  activeValue={data.periods?.[month.key]?.estado === "ABIERTO" ? "projected" : data.periods?.[month.key] ? "real" : undefined}
                                   onClick={() => setDetailTarget({
                                     month: month.key,
                                     title: account.cuenta_cash_nombre,
@@ -1073,8 +1075,8 @@ export const ErpCashPanel = () => {
                               <tr key={`${accountRowKey}:ledger:${ledgerAccount.cuenta_codigo}:${ledgerAccount.cuenta_contable_codigo ?? ""}`} className="border-t border-slate-100 bg-slate-50/40 transition-colors hover:bg-slate-100/60 dark:border-slate-900 dark:bg-slate-950/20 dark:hover:bg-slate-900/40">
                                 <td className="border-r px-2 py-1.5 pl-14 text-[9px]">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="truncate" title={ledgerTitle}>{ledgerLabel}</span>
-                                    <span className="ml-auto text-[8px] text-muted-foreground">{ledgerAccount.movement_count} mov.</span>
+                                    <span className="min-w-0 flex-1 truncate" title={ledgerTitle}>{ledgerLabel}</span>
+                                    {renderMappingButton(ledgerAccount.cuenta_codigo, ledgerAccount.cuenta_nombre)}
                                   </div>
                                 </td>
                                 {data.months.map((month) => (
@@ -1100,7 +1102,7 @@ export const ErpCashPanel = () => {
                           }) : null}
                         </Fragment>
                       );
-                    }) : null}
+                    }), group.label) : null}
                   </Fragment>
                 );
               })}
@@ -1125,8 +1127,38 @@ export const ErpCashPanel = () => {
       </div>
 
       <p className="mt-2 text-[9px] text-muted-foreground">
-        Importes expresados en millones. Saldo anterior, saldo del mes y saldo final provienen de erp_cash_saldos para las cuentas Fondo. Al expandir estas filas se muestra la apertura por cuenta contable.
+        Importes en millones de pesos (M) y miles de dólares (US$ mil). Saldo anterior, saldo del mes y saldo final provienen de erp_cash_saldos para las cuentas Fondo. Al expandir estas filas se muestra la apertura por cuenta contable. Las cuentas en USD usan la cotización del mes o la última anterior disponible.
       </p>
+
+      <Dialog open={rebuildOpen} onOpenChange={(open) => { if (!rebuilding) setRebuildOpen(open); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Actualizar Cash</DialogTitle>
+            <DialogDescription>
+              Aplicar los mapeos y métodos vigentes con los datos ya importados, hasta {formatPeriodLabel(rebuildEndPeriod)}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <label htmlFor="cash-rebuild-from" className="text-sm font-medium">Desde qué mes</label>
+            <Input id="cash-rebuild-from" type="month" min="2025-12" max={rebuildEndPeriod}
+              value={rebuildFrom} onChange={(event) => setRebuildFrom(event.target.value)} disabled={rebuilding} />
+            <p className="text-xs text-muted-foreground">
+              Por defecto, el primer mes en cierre o abierto. Diciembre de 2025 se conserva como saldo base; si lo elegís, se actualiza desde enero de 2026.
+            </p>
+            {!validRebuildFrom && <p role="alert" className="text-xs text-destructive">Seleccioná un mes entre diciembre de 2025 y {formatPeriodLabel(rebuildEndPeriod)}.</p>}
+          </div>
+          <p className="text-sm">
+            Se actualizarán también los meses cerrados del rango, sin reabrirlos. Se conservan los importes manuales y comprometidos.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRebuildOpen(false)} disabled={rebuilding}>Cancelar</Button>
+            <Button onClick={handleRebuild} disabled={!validRebuildFrom || rebuilding}>
+              <RefreshCw className={cn("size-4", rebuilding && "animate-spin")} />
+              {rebuilding ? "Actualizando…" : "Actualizar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <CashProjectionQuickEditDialog
         open={projectionEditTarget !== null}
@@ -1143,6 +1175,8 @@ export const ErpCashPanel = () => {
             <DialogTitle className="text-base">{balanceDetailTarget?.label ?? "Detalle de saldo"}</DialogTitle>
             <DialogDescription className="capitalize">
               {balanceDetailTarget ? formatPeriodLabel(balanceDetailTarget.month) : ""}
+              {balanceDetailTarget && data?.periods?.[balanceDetailTarget.month]?.estado === "EN_CIERRE"
+                ? " · Real provisional · En cierre" : ""}
               {balanceDetailTarget ? ` · ${balanceDetailAccounts.length} cuentas Fondo · importes en unidades` : ""}
             </DialogDescription>
           </DialogHeader>
@@ -1189,7 +1223,24 @@ export const ErpCashPanel = () => {
                           <span className="ml-2 text-muted-foreground">{account.cuenta_nombre}</span>
                         </td>
                         <td className={cn("px-2 py-1.5 text-right font-medium tabular-nums", value < 0 && "text-rose-700")}>
-                          {formatExactAmount(value)}
+                          {balanceDetailTarget.field === "saldo_final" ? (
+                            <button
+                              type="button"
+                              className="w-full rounded-md px-1 py-0.5 text-right underline decoration-dotted underline-offset-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                              title="Ver movimientos de la cuenta en este período"
+                              onClick={() => setDetailTarget({
+                                month: balanceDetailTarget.month,
+                                title: `${account.cuenta_codigo} — ${account.cuenta_nombre}`,
+                                scope: "ledger",
+                                groupKey: "FONDOS",
+                                cuentaCodigo: account.cuenta_codigo,
+                                importeMode: "saldo",
+                              })}
+                            >
+                              {formatExactAmount(value)}
+                            </button>
+                          ) : formatExactAmount(value)}
+                          {renderUsdBalance(account, balanceDetailTarget.field, balanceDetailTarget.month, true)}
                         </td>
                       </tr>
                     );
@@ -1209,91 +1260,16 @@ export const ErpCashPanel = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={detailTarget !== null} onOpenChange={(open) => { if (!open) setDetailTarget(null); }}>
-        <DialogContent className="grid h-[80vh] !w-[96vw] !max-w-[1200px] grid-rows-[auto_minmax(0,1fr)] gap-3 p-4">
-          <DialogHeader className="pr-36">
-            <DialogTitle className="text-base">{detailTarget?.title ?? "Detalle contable"}</DialogTitle>
-            <DialogDescription className="capitalize">
-              {detailTarget ? formatPeriodLabel(detailTarget.month) : ""}
-              {detailScopeLabel ? ` · ${detailScopeLabel}` : ""}
-              {detailQuery.data ? ` · ${detailQuery.data.movement_count} movimientos` : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="absolute right-12 top-3 h-8 text-xs"
-            disabled={!detailTarget || !detailQuery.data?.movements.length || detailQuery.isFetching}
-            onClick={() => {
-              if (detailTarget && detailQuery.data) exportDetailToXls(detailTarget, detailQuery.data);
-            }}
-          >
-            <FileSpreadsheet className="mr-1 size-3.5" /> Exportar XLS
-          </Button>
+      <CashMovementDetailDialog target={detailTarget} onClose={() => setDetailTarget(null)} />
+      {mappingTarget && <CashAccountMappingsDialog
+        key={mappingTarget.accountNumber}
+        open
+        accountNumber={mappingTarget.accountNumber}
+        accountName={mappingTarget.accountName}
+        onOpenChange={(open) => { if (!open) setMappingTarget(null); }}
+        onSaved={() => { void query.refetch(); }}
+      />}
 
-          <div className="min-h-0 overflow-auto rounded-md border">
-            {detailQuery.isLoading ? (
-              <div className="flex h-full min-h-40 items-center justify-center text-sm text-muted-foreground">
-                <RefreshCw className="mr-2 size-4 animate-spin" /> Cargando detalle…
-              </div>
-            ) : detailQuery.error ? (
-              <div className="flex h-full min-h-40 items-center justify-center p-4 text-sm text-destructive">
-                {detailQuery.error instanceof Error ? detailQuery.error.message : "No se pudo cargar el detalle"}
-              </div>
-            ) : !detailQuery.data?.movements.length ? (
-              <div className="flex h-full min-h-40 items-center justify-center text-sm text-muted-foreground">
-                No hay movimientos para este importe.
-              </div>
-            ) : (
-              <table className="min-w-[1050px] border-collapse text-[10px]">
-                <thead className="sticky top-0 z-10 bg-background text-[9px] uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="border-b px-2 py-2 text-left">Fecha</th>
-                    <th className="border-b px-2 py-2 text-right">Emp.</th>
-                    <th className="border-b px-2 py-2 text-left">Asiento / renglón</th>
-                    <th className="border-b px-2 py-2 text-right">Cuenta</th>
-                    <th className="border-b px-2 py-2 text-left">Subcuenta</th>
-                    <th className="border-b px-2 py-2 text-left">Descripción</th>
-                    <th className="border-b px-2 py-2 text-right">Debe</th>
-                    <th className="border-b px-2 py-2 text-right">Haber</th>
-                    <th className="border-b px-2 py-2 text-right">Importe</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detailQuery.data.movements.map((movement) => (
-                    <tr key={movement.id} className="border-t hover:bg-muted/25">
-                      <td className="whitespace-nowrap px-2 py-1.5">{formatDate(movement.fecha)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{movement.empresa_id}</td>
-                      <td className="max-w-[150px] truncate px-2 py-1.5" title={[movement.tipo_asiento, movement.nro_asiento, movement.nro_renglon].filter(Boolean).join(" / ")}>
-                        {[movement.tipo_asiento, movement.nro_asiento, movement.nro_renglon].filter(Boolean).join(" / ") || "-"}
-                      </td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{movement.cuenta_codigo}</td>
-                      <td className="max-w-[120px] truncate px-2 py-1.5" title={[movement.tipo_subcuenta, movement.nro_subcuenta].filter(Boolean).join(" / ")}>
-                        {[movement.tipo_subcuenta, movement.nro_subcuenta].filter(Boolean).join(" / ") || "-"}
-                      </td>
-                      <td className="max-w-[280px] truncate px-2 py-1.5" title={movement.descripcion ?? ""}>{movement.descripcion || "-"}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{formatExactAmount(movement.debe)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums">{formatExactAmount(movement.haber)}</td>
-                      <td className={cn("px-2 py-1.5 text-right font-medium tabular-nums", movement.importe < 0 && "text-rose-700")}>
-                        {formatExactAmount(movement.importe)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="sticky bottom-0 border-t-2 bg-background font-semibold">
-                  <tr>
-                    <td colSpan={8} className="px-2 py-2 text-right">Total</td>
-                    <td className={cn("px-2 py-2 text-right tabular-nums", detailQuery.data.total < 0 && "text-rose-700")}>
-                      {formatExactAmount(detailQuery.data.total)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 };
