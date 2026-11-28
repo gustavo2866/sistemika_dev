@@ -46,6 +46,8 @@ RAW_FIELDS = [
     "descrip_raw",
 ]
 
+HEADERS_WITH_COST_CENTER = [*EXPECTED_HEADERS[:-1], "CCOSTO", "DESCRIP"]
+
 
 def _decode_csv(content: bytes) -> str:
     for encoding in ("utf-8-sig", "cp1252"):
@@ -56,15 +58,16 @@ def _decode_csv(content: bytes) -> str:
     raise ValueError("El archivo no utiliza una codificación CSV soportada")
 
 
-def _normalize_row(row: list[str]) -> list[str]:
+def _normalize_row(row: list[str], column_count: int) -> list[str]:
     values = list(row)
-    if values and values[-1] == "":
+    if len(values) > column_count and values[-1] == "":
         values.pop()
 
-    # Los reportes del ERP no escapan los ';' incluidos en DESCRIP. Las primeras
-    # 12 columnas son fijas y todo lo restante pertenece a la descripción.
-    if len(values) > len(EXPECTED_HEADERS):
-        values = values[:12] + [";".join(values[12:])]
+    # Los reportes del ERP no escapan los ';' incluidos en DESCRIP. Las
+    # columnas anteriores a DESCRIP son fijas; el resto es la descripción.
+    description_index = column_count - 1
+    if len(values) > column_count:
+        values = values[:description_index] + [";".join(values[description_index:])]
     return [value.strip() for value in values]
 
 
@@ -74,14 +77,17 @@ def parse_cash_pendientes_csv(content: bytes) -> list[dict[str, object]]:
 
     reader = csv.reader(StringIO(_decode_csv(content), newline=""), delimiter=";")
     try:
-        headers = _normalize_row(next(reader))
+        headers = [value.strip() for value in next(reader)]
+        if headers and headers[-1] == "":
+            headers.pop()
     except StopIteration as exc:
         raise ValueError("El archivo CSV está vacío") from exc
 
-    if headers != EXPECTED_HEADERS:
+    if headers not in (EXPECTED_HEADERS, HEADERS_WITH_COST_CENTER):
         raise ValueError(
             "La cabecera no coincide. Se esperan las columnas: "
-            + ", ".join(EXPECTED_HEADERS)
+            + ", ".join(HEADERS_WITH_COST_CENTER)
+            + " (también se admite el formato anterior sin CCOSTO)"
         )
 
     parsed_rows: list[dict[str, object]] = []
@@ -89,27 +95,28 @@ def parse_cash_pendientes_csv(content: bytes) -> list[dict[str, object]]:
         if not raw_values or not any(value.strip() for value in raw_values):
             continue
 
-        values = _normalize_row(raw_values)
+        values = _normalize_row(raw_values, len(headers))
         errors: list[str] = []
-        if len(values) < len(EXPECTED_HEADERS):
+        if len(values) < len(headers):
             errors.append(
-                f"Se recibieron {len(values)} columnas y se esperaban {len(EXPECTED_HEADERS)}"
+                f"Se recibieron {len(values)} columnas y se esperaban {len(headers)}"
             )
-            values.extend([""] * (len(EXPECTED_HEADERS) - len(values)))
+            values.extend([""] * (len(headers) - len(values)))
 
         missing_headers = [
-            EXPECTED_HEADERS[index]
-            for index, value in enumerate(values[: len(EXPECTED_HEADERS)])
-            if not value
+            headers[index]
+            for index, value in enumerate(values[: len(headers)])
+            if not value and headers[index] != "CCOSTO"
         ]
         if missing_headers:
             errors.append("Campos vacíos: " + ", ".join(missing_headers))
 
-        raw_data = dict(zip(EXPECTED_HEADERS, values[: len(EXPECTED_HEADERS)]))
+        raw_data = dict(zip(headers, values[: len(headers)]))
         payload: dict[str, object] = {
-            field: values[index] or None
-            for index, field in enumerate(RAW_FIELDS)
+            field: raw_data[header] or None
+            for header, field in zip(EXPECTED_HEADERS, RAW_FIELDS)
         }
+        payload["ccosto_raw"] = raw_data.get("CCOSTO") or None
         payload.update(
             {
                 "row_number": row_number,

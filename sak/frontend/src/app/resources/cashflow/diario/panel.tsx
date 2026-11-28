@@ -699,7 +699,6 @@ export const ErpCashPanel = () => {
                 <span className="flex items-center gap-1.5">
                   <span className="size-1.5 shrink-0 rounded-full bg-slate-300 dark:bg-slate-600" />
                   <span className="min-w-0 flex-1 truncate" title={ledgerTitle}>{ledgerLabel}</span>
-                  {renderMappingButton(account.cuenta_codigo, account.cuenta_nombre)}
                 </span>
               </td>
               {data.months.map((month) => {
@@ -709,7 +708,7 @@ export const ErpCashPanel = () => {
                   <td key={month.key} className={cn("border-r border-slate-100 px-1 py-1.5 text-right text-[9px] tabular-nums dark:border-slate-900", value < 0 && "text-rose-700 dark:text-rose-400")}>                
                     {isProjected ? (
                       "—"
-                    ) : field === "saldo_periodo" ? (
+                    ) : field === "saldo_periodo" || field === "saldo_final" ? (
                       <MonthAmountButton
                         value={value}
                         allowZero={(account.record_counts[month.key] ?? 0) > 0}
@@ -1175,7 +1174,23 @@ export const ErpCashPanel = () => {
                           <span className="ml-2 text-muted-foreground">{account.cuenta_nombre}</span>
                         </td>
                         <td className={cn("px-2 py-1.5 text-right font-medium tabular-nums", value < 0 && "text-rose-700")}>
-                          {formatExactAmount(value)}
+                          {balanceDetailTarget.field === "saldo_final" ? (
+                            <button
+                              type="button"
+                              className="w-full rounded-md px-1 py-0.5 text-right underline decoration-dotted underline-offset-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                              title="Ver movimientos de la cuenta en este período"
+                              onClick={() => setDetailTarget({
+                                month: balanceDetailTarget.month,
+                                title: `${account.cuenta_codigo} — ${account.cuenta_nombre}`,
+                                scope: "ledger",
+                                groupKey: "FONDOS",
+                                cuentaCodigo: account.cuenta_codigo,
+                                importeMode: "saldo",
+                              })}
+                            >
+                              {formatExactAmount(value)}
+                            </button>
+                          ) : formatExactAmount(value)}
                         </td>
                       </tr>
                     );

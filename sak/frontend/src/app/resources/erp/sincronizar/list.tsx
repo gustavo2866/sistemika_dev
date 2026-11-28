@@ -119,6 +119,7 @@ export const ErpSincronizarPage = () => {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [closePeriod, setClosePeriod] = useState(false);
+  const [dollarRateInput, setDollarRateInput] = useState<{ period: string; value: string } | null>(null);
   const [files, setFiles] = useState<PendingFileRow[]>([]);
   const [steps, setSteps] = useState(() => INITIAL_PROCESS_STEPS.map((step) => ({ ...step })));
   const [running, setRunning] = useState(false);
@@ -165,6 +166,8 @@ export const ErpSincronizarPage = () => {
   const currentMonth = `${argentinaDate.find((part) => part.type === "year")?.value}-${argentinaDate.find((part) => part.type === "month")?.value}`;
   const canClosePeriod = Boolean(periodo) && (selectedPeriod?.estado === "EN_CIERRE" || periodo < currentMonth);
   const syncStateLabel = canClosePeriod ? "en cierre" : "abierto";
+  const dollarRate = dollarRateInput?.period === periodo
+    ? dollarRateInput.value : String(selectedPeriod?.cotizacion_dolar ?? "");
 
   useEffect(() => {
     setClosePeriod(false);
@@ -198,6 +201,12 @@ export const ErpSincronizarPage = () => {
   };
 
   const validateConfiguration = () => {
+    if (!dollarRate.trim() || !Number.isFinite(Number(dollarRate)) || Number(dollarRate) <= 0) {
+      throw new Error("Informar una cotización del dólar mayor que cero para el período seleccionado");
+    }
+    if (!/^\d+(?:\.\d{1,6})?$/.test(dollarRate) || Number(dollarRate) >= 1_000_000_000_000) {
+      throw new Error("La cotización admite hasta 12 enteros y 6 decimales");
+    }
     if (closePeriod && !canClosePeriod) throw new Error("El período abierto actual no puede cerrarse; debe finalizar el mes");
     if (!/^\d{4}-\d{2}$/.test(periodo)) {
       throw new Error("No existe un período en cierre o abierto para sincronizar");
@@ -270,7 +279,7 @@ export const ErpSincronizarPage = () => {
       activeStep = "periodo";
       updateStep(activeStep, "processing", `Preparando ${periodLabel(syncPeriod)}`);
       const started = await postJson<{ estado: ErpCashPeriodo["estado"] }>(
-        "/erp/cash/sync/start", { periodo: syncPeriod }, "No se pudo iniciar la sincronización del período",
+        "/erp/cash/sync/start", { periodo: syncPeriod, cotizacion_dolar: dollarRate }, "No se pudo iniciar la sincronización del período",
       );
       const resultingStateLabel = started.estado === "EN_CIERRE" ? "en cierre" : "abierto";
       if (closePeriod && started.estado !== "EN_CIERRE") throw new Error("El período debe estar en cierre para cerrarlo");
@@ -414,6 +423,20 @@ export const ErpSincronizarPage = () => {
               <label className="grid gap-1.5 text-xs font-medium">
                 {selectedPeriod?.estado === "EN_CIERRE" ? "Desde el período en cierre" : "Desde el primer período abierto"}
                 <Input type="month" value={periodo} disabled className="sm:max-w-xs" />
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium">
+                Cotización dólar de {periodo || "este período"} (ARS/USD)
+                <Input
+                  type="number" min="0.000001" step="0.000001" required
+                  value={dollarRate}
+                  disabled={running || preparing || confirmOpen || !periodo}
+                  className="sm:max-w-xs"
+                  onChange={(event) => {
+                    setDollarRateInput({ period: periodo, value: event.target.value });
+                    setSyncRange(null);
+                  }}
+                />
+                <span className="font-normal text-muted-foreground">Pesos por USD. Se guarda para el período inicial al comenzar la sincronización.</span>
               </label>
               {syncRange?.periodo_desde === periodo ? (
                 <label className="grid gap-1.5 text-xs font-medium">

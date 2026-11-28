@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 from sqlmodel import select
@@ -70,6 +71,57 @@ def test_inicio_conserva_en_cierre_aunque_sea_mes_actual(db_session, monkeypatch
     assert begin_cash_sync(db_session, "2026-10")["estado"] == "EN_CIERRE"
     db_session.refresh(october)
     assert october.version == version
+
+
+def test_sync_guarda_cotizacion_y_conserva_en_reintento_y_rebuild(db_session):
+    october, _, _ = setup_periods(db_session)
+    begin_cash_sync(db_session, "2026-10", cotizacion_dolar="1500.123456")
+    db_session.refresh(october)
+    assert october.cotizacion_dolar == Decimal("1500.123456")
+    version = october.version
+    begin_cash_sync(db_session, "2026-10", cotizacion_dolar="1500.123456")
+    db_session.refresh(october)
+    assert october.version == version
+    begin_cash_sync(db_session, "2026-10")
+    rebuild_cash(db_session, "2026-10")
+    db_session.refresh(october)
+    assert october.cotizacion_dolar == Decimal("1500.123456")
+    november = db_session.exec(select(ErpCashPeriodo).where(ErpCashPeriodo.fecha_periodo == date(2026, 11, 1))).one()
+    assert november.cotizacion_dolar is None
+
+
+@pytest.mark.parametrize("rate", [0, -1, "NaN", "Infinity", "1.1234567", "1000000000000"])
+def test_sync_rechaza_cotizacion_sin_cambiar_estado(db_session, rate):
+    october, _, _ = setup_periods(db_session)
+    with pytest.raises(ValueError):
+        begin_cash_sync(db_session, "2026-10", cotizacion_dolar=rate)
+    db_session.refresh(october)
+    assert october.estado == "ABIERTO"
+    assert october.cotizacion_dolar is None
+
+
+def test_edicion_cotizacion_periodo_cerrado_sin_recalculo(db_session, monkeypatch):
+    from importlib import import_module
+    from app.routers.erp_cash_periodo_router import erp_cash_periodo_crud
+
+    setup_periods(db_session)
+    september = db_session.exec(select(ErpCashPeriodo).where(ErpCashPeriodo.fecha_periodo == date(2026, 9, 1))).one()
+    def unexpected_recalculation(_):
+        raise AssertionError("Editar la cotización no debe recalcular Cash")
+    monkeypatch.setattr(import_module("app.routers.erp_cash_periodo_router"), "ensure_projection_horizon", unexpected_recalculation)
+    result = erp_cash_periodo_crud.update(db_session, september.id,
+        {"cotizacion_dolar": "1499.25"}, check_version=False)
+    assert result.cotizacion_dolar == Decimal("1499.25")
+    assert result.estado == "CERRADO"
+
+
+def test_router_inicio_guarda_cotizacion(db_session):
+    from app.routers.erp_cash_diario_router import start_erp_cash_sync
+
+    october, _, _ = setup_periods(db_session)
+    start_erp_cash_sync({"periodo": "2026-10", "cotizacion_dolar": "1500.5"}, db_session)
+    db_session.refresh(october)
+    assert october.cotizacion_dolar == Decimal("1500.5")
 
 
 def setup_periods(session):

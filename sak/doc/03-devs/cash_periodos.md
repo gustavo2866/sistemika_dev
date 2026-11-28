@@ -16,6 +16,13 @@ horizonte antes de pedir los datos del panel. La navegación manual permite
 consultar otros meses; el botón **Período operativo** vuelve a ese inicio,
 independientemente de la fecha actual.
 
+Desde SALDO FINAL se pueden consultar los movimientos reales de una cuenta
+Fondo y mes, pulsando su importe en la apertura del panel o en el diálogo de
+detalle de saldos. La consulta filtra la cuenta ERP y el período y utiliza el
+signo contable (Debe + Haber). El total de movimientos corresponde al cambio
+del mes, que sumado al saldo anterior explica el saldo final. Los meses
+proyectados no ofrecen movimientos reales por cuenta desde esa apertura.
+
 | Estado | Saldos del panel | Sincronizacion |
 | --- | --- | --- |
 | ABIERTO | Proyectados | Permitida |
@@ -54,6 +61,28 @@ anteriores y registrar su importación completa. No extiende el rango hasta
 meses sin movimientos posteriores al último detectado.
 
 ### Cierre desde Sincronizar ERP
+
+Cada período tiene una `cotizacion_dolar` opcional, decimal (18,6), expresada
+en ARS por USD. La pantalla Sincronizar ERP solicita un valor positivo para
+el período inicial y precarga su cotización existente. La guarda en
+`POST /erp/cash/sync/start`, junto con la transición de estado. Si las etapas
+posteriores fallan, permanece guardada para el reintento. No se propaga a los
+otros meses importados. Las llamadas anteriores que omiten el campo conservan
+el valor existente. Los períodos creados automáticamente quedan sin cotización.
+El recurso Períodos Cash permite consultar y editar el dato, incluso en
+cerrados, sin recalcular proyecciones ni cambiar el estado o los importes.
+Solo se admiten valores positivos finitos, con hasta 12 enteros y 6 decimales;
+el campo vacío se guarda como NULL en el recurso. La migración `bcdae8300619`
+agrega la columna y su restricción, sin completar cotizaciones históricas.
+
+Los CSV de pendientes admiten el nuevo formato con `CCOSTO` entre `NROCTA`
+y `DESCRIP`, además del formato anterior sin esa columna. Se guarda el valor
+original en `ccosto_raw` y en `raw_row`; CCOSTO puede estar vacío. El centro
+de costo no cambia las reglas de asignación de cuenta Cash ni los importes.
+El lector conserva los puntos y coma incluidos en DESCRIP, los importes con
+coma decimal y las codificaciones UTF-8 con BOM y Windows-1252. Validación e
+importación usan el mismo lector. La migración `a65cea8b6191` agrega la columna
+opcional sin modificar registros existentes.
 
 La casilla **Cerrar [mes] al finalizar** está desmarcada por defecto. Después
 de validar los CSV, `POST /erp/cash/sync/start` recibe `periodo` y pasa el primer

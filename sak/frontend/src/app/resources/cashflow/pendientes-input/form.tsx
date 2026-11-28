@@ -110,6 +110,7 @@ export const ErpCashPendientesInputForm = () => (
           <FormText source="nrocomp_raw" label="N.º comprobante" maxLength={50} widthClass="w-full" />
           <FormText source="nombre_raw" label="Nombre" maxLength={255} widthClass="w-full md:col-span-2" />
           <FormText source="nrocta_raw" label="N.º cuenta" maxLength={50} widthClass="w-full" />
+          <FormText source="ccosto_raw" label="Centro de costo" maxLength={50} widthClass="w-full" />
           <FormText source="tipsub_raw" label="Tipo subcuenta" maxLength={50} widthClass="w-full" />
           <FormText source="nrosub_raw" label="N.º subcuenta" maxLength={50} widthClass="w-full" />
           <FormText source="subs_descrip_raw" label="Descripción subcuenta" maxLength={255} widthClass="w-full" />

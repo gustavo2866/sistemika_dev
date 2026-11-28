@@ -55,6 +55,7 @@ export type ErpCashPendientesInput = {
   saldo_raw?: string | null;
   imp_ext_raw?: string | null;
   nrocta_raw?: string | null;
+  ccosto_raw?: string | null;
   descrip_raw?: string | null;
   is_valid: boolean;
   validation_errors?: string | null;
@@ -83,6 +84,7 @@ export const erpCashPendientesInputSchema = z.object({
   saldo_raw: optionalText(100),
   imp_ext_raw: optionalText(100),
   nrocta_raw: optionalText(50),
+  ccosto_raw: optionalText(50),
   descrip_raw: optionalText(1000),
   is_valid: z.boolean(),
   validation_errors: optionalText(),
@@ -130,6 +132,7 @@ export const normalizeErpCashPendientesInputPayload = (
     saldo_raw: nullableText(data.saldo_raw),
     imp_ext_raw: nullableText(data.imp_ext_raw),
     nrocta_raw: nullableText(data.nrocta_raw),
+    ccosto_raw: nullableText(data.ccosto_raw),
     descrip_raw: nullableText(data.descrip_raw),
     is_valid: Boolean(data.is_valid),
     validation_errors: nullableText(data.validation_errors),

@@ -6,6 +6,7 @@ import { required } from "ra-core";
 import { FormOrderToolbar } from "@/components/forms";
 import {
   FormDate,
+  FormNumber,
   FormSelect,
   HiddenInput,
   SectionBaseTemplate,
@@ -44,6 +45,14 @@ export const ErpCashPeriodoForm = () => (
             widthClass="w-full"
           />
           <HiddenInput source="version" />
+          <FormNumber
+            source="cotizacion_dolar"
+            label="Cotización dólar (ARS/USD)"
+            min={0.000001}
+            step={0.000001}
+            helperText="Pesos por USD. Se informa en Sincronizar ERP y puede corregirse aquí."
+            widthClass="w-full"
+          />
         </div>
       }
       defaultOpen

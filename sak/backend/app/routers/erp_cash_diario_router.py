@@ -58,7 +58,7 @@ def start_erp_cash_sync(payload: dict = Body(...), session: Session = Depends(ge
     if not isinstance(period, str):
         raise HTTPException(status_code=400, detail="Indicar periodo (YYYY-MM)")
     try:
-        return begin_cash_sync(session, period)
+        return begin_cash_sync(session, period, cotizacion_dolar=payload.get("cotizacion_dolar"))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

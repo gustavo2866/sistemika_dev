@@ -1,9 +1,22 @@
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
 from app.models.erp.cash_periodo import ErpCashPeriodo
+
+
+@pytest.mark.parametrize("rate", [None, "1500.123456", "0.000001"])
+def test_periodo_admite_cotizacion_opcional_positiva(rate):
+    periodo = ErpCashPeriodo.model_validate({"fecha_periodo": date(2026, 11, 1), "cotizacion_dolar": rate})
+    assert periodo.cotizacion_dolar == (None if rate is None else Decimal(rate))
+
+
+@pytest.mark.parametrize("rate", [0, -1, "NaN", "Infinity", "1.1234567", "1000000000000", True])
+def test_periodo_rechaza_cotizacion_invalida(rate):
+    with pytest.raises(ValueError):
+        ErpCashPeriodo.model_validate({"fecha_periodo": date(2026, 11, 1), "cotizacion_dolar": rate})
 
 
 @pytest.mark.parametrize("estado", ["CERRADO", "EN_CIERRE", "ABIERTO"])

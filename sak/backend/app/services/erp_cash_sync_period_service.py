@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from sqlmodel import Session, select
 
 from app.models.base import current_utc_time
-from app.models.erp.cash_periodo import ErpCashPeriodo
+from app.models.erp.cash_periodo import ErpCashPeriodo, validate_dollar_rate
 from app.services.cash_projection_configuration import lock_projection_configuration
 from app.services.cash_projection_horizon import (
     HISTORY_START, PROJECTION_MONTHS, ensure_projection_horizon, month_range, shift_month,
@@ -25,14 +25,21 @@ def _target_period(session: Session, month: date) -> ErpCashPeriodo:
     return first
 
 
-def begin_cash_sync(session: Session, period: str) -> dict:
+def begin_cash_sync(session: Session, period: str, *, cotizacion_dolar=None) -> dict:
     month = date(*parse_periodo(period), 1)
+    dollar_rate = validate_dollar_rate(cotizacion_dolar)
     try:
         lock_projection_configuration(session)
         target = _target_period(session, month)
         current_month = current_utc_time().astimezone(ZoneInfo("America/Argentina/Buenos_Aires")).date().replace(day=1)
+        changed = False
         if target.estado == "ABIERTO" and month < current_month:
             target.estado = "EN_CIERRE"
+            changed = True
+        if dollar_rate is not None and target.cotizacion_dolar != dollar_rate:
+            target.cotizacion_dolar = dollar_rate
+            changed = True
+        if changed:
             target.updated_at = current_utc_time()
             target.version += 1
             session.add(target)

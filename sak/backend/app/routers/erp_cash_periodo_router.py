@@ -1,12 +1,14 @@
 from app.core.generic_crud import GenericCRUD
 from app.core.router import create_generic_router
-from app.models.erp.cash_periodo import ErpCashPeriodo
+from app.models.erp.cash_periodo import ErpCashPeriodo, validate_dollar_rate
 from app.services.cash_projection_configuration import lock_projection_configuration
 from app.services.cash_projection_horizon import ensure_projection_horizon
 
 
 class CashPeriodoCRUD(GenericCRUD):
     def _save(self, session, data, obj_id=None, check_version=True, auto_commit=True):
+        if "cotizacion_dolar" in data:
+            data = {**data, "cotizacion_dolar": validate_dollar_rate(data["cotizacion_dolar"])}
         lock_projection_configuration(session)
         existing = self.get(session, obj_id) if obj_id is not None else None
         if obj_id is not None and existing is None:

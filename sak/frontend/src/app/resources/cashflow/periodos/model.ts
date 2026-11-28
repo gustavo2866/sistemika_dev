@@ -18,6 +18,7 @@ export type ErpCashPeriodo = {
   id: number | string;
   fecha_periodo: string;
   estado: ErpCashPeriodoEstado;
+  cotizacion_dolar?: number | string | null;
   ultima_sincronizacion?: string | null;
   movimientos_count: number;
   saldos_count: number;
@@ -43,6 +44,10 @@ export const erpCashPeriodoSchema = z.object({
       message: "El período debe corresponder al primer día del mes",
     }),
   estado: z.enum(["ABIERTO", "EN_CIERRE", "CERRADO"]),
+  cotizacion_dolar: z.preprocess(
+    (value) => value === "" || value == null ? null : value,
+    z.coerce.number().finite().positive("La cotización debe ser mayor que cero").lt(1_000_000_000_000).nullable(),
+  ),
   version: optionalVersion,
 });
 
@@ -51,6 +56,7 @@ export type ErpCashPeriodoFormValues = z.infer<typeof erpCashPeriodoSchema>;
 export const ERP_CASH_PERIODO_DEFAULT: Partial<ErpCashPeriodoFormValues> = {
   fecha_periodo: firstDayOfCurrentMonth(),
   estado: "ABIERTO",
+  cotizacion_dolar: null,
 };
 
 export const normalizeErpCashPeriodoPayload = (
@@ -61,5 +67,6 @@ export const normalizeErpCashPeriodoPayload = (
     estado: data.estado,
   };
   if (data.version != null) payload.version = Number(data.version);
+  if (data.cotizacion_dolar !== undefined) payload.cotizacion_dolar = data.cotizacion_dolar;
   return payload;
 };

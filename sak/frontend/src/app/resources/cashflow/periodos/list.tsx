@@ -97,6 +97,9 @@ export const ErpCashPeriodoList = ({
       <NumberListColumn source="movimientos_count" label="Movimientos" className="w-[105px]">
         <ListNumber source="movimientos_count" />
       </NumberListColumn>
+      <NumberListColumn source="cotizacion_dolar" label="Dólar (ARS/USD)" className="w-[125px]">
+        <ListNumber source="cotizacion_dolar" options={{ minimumFractionDigits: 2, maximumFractionDigits: 6 }} />
+      </NumberListColumn>
       <NumberListColumn source="saldos_count" label="Saldos" className="w-[80px]">
         <ListNumber source="saldos_count" />
       </NumberListColumn>

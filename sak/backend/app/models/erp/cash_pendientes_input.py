@@ -88,6 +88,7 @@ class ErpCashPendientesInput(Base, table=True):
     saldo_raw: Optional[str] = Field(default=None, max_length=100)
     imp_ext_raw: Optional[str] = Field(default=None, max_length=100)
     nrocta_raw: Optional[str] = Field(default=None, max_length=50)
+    ccosto_raw: Optional[str] = Field(default=None, max_length=50)
     descrip_raw: Optional[str] = Field(default=None, max_length=1000)
     is_valid: bool = Field(
         default=False,
