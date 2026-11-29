@@ -103,8 +103,10 @@ def get_libro_mayor_reales_panel(
     anio_hasta: int | None = None,
     estado: str | None = "02-ejecucion",
     proyecto_id: int | None = None,
+    incluir_meses: bool = False,
+    incluir_trabajos_terceros: bool = True,
 ) -> dict[str, object]:
-    """Agrupa los valores reales originales y actualizados por proyecto y cuenta."""
+    """Agrupa reales y ajustados; incluir_meses agrega movimientos mensuales sin saldos de apertura."""
     end_year = anio_hasta or date.today().year
     if anio_desde < PANEL_START_YEAR:
         raise ValueError(f"anio_desde no puede ser anterior a {PANEL_START_YEAR}")
@@ -208,6 +210,12 @@ def get_libro_mayor_reales_panel(
         stmt = stmt.where(Proyecto.id == proyecto_id)
     if estado and estado != "all":
         stmt = stmt.where(Proyecto.estado == estado)
+    if not incluir_trabajos_terceros:
+        stmt = stmt.where(~ErpCuenta.proyectos_concepto.has(nombre="mo_terceros"))
+    if incluir_meses:
+        stmt = stmt.add_columns(ErpLibroMayor.periodo_mes.label("month")).group_by(
+            ErpLibroMayor.periodo_mes
+        ).order_by(ErpLibroMayor.periodo_mes)
 
     rows = session.exec(stmt).all()
     projects: dict[int, dict] = {}
@@ -279,6 +287,13 @@ def get_libro_mayor_reales_panel(
         _add_year_values(project["years"], int(row.year), historical, current)
         _add_year_values(rubro["years"], int(row.year), historical, current)
         _add_year_values(cuenta["years"], int(row.year), historical, current)
+        if incluir_meses:
+            month_key = f"{int(row.year):04d}-{int(row.month):02d}"
+            for entity in (project, rubro, cuenta):
+                month_values = entity.setdefault("months", {}).setdefault(
+                    month_key, _empty_values()
+                )
+                _add_values(month_values, historical, current)
 
     for project in projects.values():
         _set_total(project, years)

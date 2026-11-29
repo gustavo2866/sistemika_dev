@@ -229,7 +229,7 @@ export const getEmptyMonthValues = (): MonthValues => ({
   record_count: 0,
 });
 
-export const formatCuentaLabel = (cuenta: PanelCuenta) =>
+export const formatCuentaLabel = (cuenta: Pick<PanelCuenta, "cuenta_codigo" | "cuenta_nombre" | "cuenta_id">) =>
   [cuenta.cuenta_codigo, cuenta.cuenta_nombre].filter(Boolean).join(" - ") ||
   `#${cuenta.cuenta_id}`;
 
@@ -267,6 +267,7 @@ export const buildPresupuestoListLink = (
 
 export const buildMovimientosUrl = (request: MovimientoRequest) => {
   const params = new URLSearchParams();
+  params.set("incluir_trabajos_terceros", String(request.incluir_trabajos_terceros ?? true));
   params.set("periodo", request.month);
   params.set("proyecto_id", String(request.proyecto_id));
   params.set("concepto", request.concepto);
@@ -279,6 +280,7 @@ export const buildMovimientosUrl = (request: MovimientoRequest) => {
 
 export const buildMovimientosExportUrl = (request: MovimientoRequest) => {
   const params = new URLSearchParams();
+  params.set("incluir_trabajos_terceros", String(request.incluir_trabajos_terceros ?? true));
   params.set("periodo", request.month);
   params.set("proyecto_id", String(request.proyecto_id));
   params.set("concepto", request.concepto);

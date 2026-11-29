@@ -70,6 +70,7 @@ export type MovimientoContext = {
 };
 
 export type MovimientoRequest = MovimientoContext & {
+  incluir_trabajos_terceros?: boolean;
   month: string;
   concepto: MovimientoConcepto;
   conceptoLabel: string;

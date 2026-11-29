@@ -72,7 +72,8 @@ const FinancialKpiCard = ({
   icon: Icon,
   iconClassName,
   compact = false,
-}: FinancialKpiCardItem & { compact?: boolean }) => {
+  presentation = "compact",
+}: FinancialKpiCardItem & { compact?: boolean; presentation?: "compact" | "comfortable" }) => {
   const resolvedBudgetValueType = budgetValueType ?? valueType;
   const shouldShowDeviationPercent =
     showDeviationPercent ?? resolvedBudgetValueType === "millions";
@@ -87,6 +88,41 @@ const FinancialKpiCard = ({
       : `${trend >= 0 ? "+" : ""}${
           trendType === "points" ? formatPercentPoints(trend) : formatPercent(trend)
         } ${trendSuffix ?? ""}`;
+
+  if (presentation === "comfortable") {
+    const readableValue = (amount: number, type: FinancialKpiCardItem["valueType"]) =>
+      type === "percent" ? formatPercent(amount) : `$ ${new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(amount || 0) / 1_000_000)} M`;
+    return (
+      <Card className="min-w-0 gap-0 rounded-xl border-border/70 py-0 shadow-none">
+        <CardContent className="flex h-full flex-col gap-1.5 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">{title}</span>
+            <Icon className="size-4 shrink-0 text-muted-foreground" />
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className={cn("text-[22px] font-semibold leading-7 tracking-tight tabular-nums", value < 0 && "text-rose-700 dark:text-rose-400")}>
+              {readableValue(value, valueType)}
+            </div>
+            {detail && <span className="text-xs text-muted-foreground" title={detailTitle}>{detail}</span>}
+            {secondaryMetric && <div className="text-right text-xs text-muted-foreground">
+              <div>{secondaryMetric.title}</div>
+              <div className="tabular-nums">{readableValue(secondaryMetric.value, secondaryMetric.valueType ?? valueType)}</div>
+            </div>}
+          </div>
+          {(budget !== undefined || deviation !== undefined) && <div className="mt-auto flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/60 pt-1.5 text-[11px] leading-4 tabular-nums">
+            {budget !== undefined && <div className="inline-flex items-baseline gap-1 whitespace-nowrap text-muted-foreground">
+              <span>Presupuesto</span>
+              <span className="font-medium text-foreground">{readableValue(budget, resolvedBudgetValueType)}</span>
+            </div>}
+            {deviation !== undefined && <div className="inline-flex items-baseline gap-1 whitespace-nowrap text-muted-foreground">
+              <span>Desvío</span>
+              <span>{deviation >= 0 ? "+" : ""}{deviationType === "points" ? formatPercentPoints(deviation) : readableValue(deviation, "millions")}</span>
+            </div>}
+          </div>}
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card className="h-[62px] rounded-md border-border/70 py-0 shadow-sm">
@@ -223,15 +259,18 @@ export const FinancialKpiCards = ({
   items,
   className,
   compact = false,
+  presentation = "compact",
 }: {
   items: FinancialKpiCardItem[];
   className?: string;
   compact?: boolean;
+  presentation?: "compact" | "comfortable";
 }) => (
   <div className={cn("grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4",
-    items.some((item) => item.emphasizeBudget) && "lg:grid-cols-2 xl:grid-cols-4", className)}>
+    items.some((item) => item.emphasizeBudget) && "lg:grid-cols-2 xl:grid-cols-4",
+    presentation === "comfortable" && "gap-3 sm:grid-cols-2 lg:grid-cols-4", className)}>
     {items.map(({ key, ...item }) => (
-      <FinancialKpiCard key={key} {...item} compact={compact} />
+      <FinancialKpiCard key={key} {...item} compact={compact} presentation={presentation} />
     ))}
   </div>
 );

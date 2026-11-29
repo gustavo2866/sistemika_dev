@@ -1,0 +1,62 @@
+.table .openingColumn {
+  width: 140px;
+}
+
+.table .valueColumn {
+  width: 116px;
+}
+
+.table .totalColumn {
+  width: 160px;
+}
+
+.table .openingHeading {
+  color: var(--muted-foreground);
+}
+
+.openingHeading > span {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.table .openingCell {
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--muted) 30%, transparent),
+    color-mix(in oklab, var(--muted) 30%, transparent)
+  );
+}
+
+.table .yearCell {
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.table .yearHeading {
+  font-weight: 600;
+}
+
+.yearButton {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.yearButton:hover {
+  background: var(--background);
+}
+
+.yearButton:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}

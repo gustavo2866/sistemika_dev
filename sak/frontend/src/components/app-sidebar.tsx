@@ -358,12 +358,6 @@ export function AppSidebar() {
                     icon={Wallet}
                     onClick={handleItemClick}
                   />
-                  <SidebarCustomMenuItem
-                    label="ERP Histórico"
-                    to="/erp/reales/panel"
-                    icon={TrendingUp}
-                    onClick={handleItemClick}
-                  />
                   {constructoraResources.includes("tarjas") ? (
                     <SidebarCustomMenuItem
                       label="Tarjas"

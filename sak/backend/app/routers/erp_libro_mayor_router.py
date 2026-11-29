@@ -96,6 +96,13 @@ def get_erp_libro_mayor_panel(
     anio_hasta: int | None = Query(default=None),
     estado: str | None = Query(default="02-ejecucion"),
     proyecto_id: int | None = Query(default=None),
+    incluir_meses: bool = Query(
+        default=False,
+        description="Incluir movimientos mensuales reales y ajustados, sin repetir el saldo inicial",
+    ),
+    incluir_trabajos_terceros: bool = Query(
+        default=True, description="Incluye las cuentas del concepto mo_terceros",
+    ),
     session: Session = Depends(get_session),
 ):
     try:
@@ -105,6 +112,8 @@ def get_erp_libro_mayor_panel(
             anio_hasta=anio_hasta,
             estado=estado,
             proyecto_id=proyecto_id,
+            incluir_meses=incluir_meses,
+            incluir_trabajos_terceros=incluir_trabajos_terceros,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -10,6 +10,7 @@ export type RealAccount = {
   cuenta_nombre: string;
   saldo_inicial: AnnualValues;
   years: Record<string, AnnualValues>;
+  months?: Record<string, AnnualValues>;
   total: AnnualValues;
 };
 
@@ -18,6 +19,7 @@ export type RealCategory = {
   rubro_nombre: string;
   saldo_inicial: AnnualValues;
   years: Record<string, AnnualValues>;
+  months?: Record<string, AnnualValues>;
   total: AnnualValues;
   cuentas: RealAccount[];
 };
@@ -27,6 +29,7 @@ export type RealProject = {
   proyecto_nombre: string;
   saldo_inicial: AnnualValues;
   years: Record<string, AnnualValues>;
+  months?: Record<string, AnnualValues>;
   total: AnnualValues;
   rubros: RealCategory[];
 };

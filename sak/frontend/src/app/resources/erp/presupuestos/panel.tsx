@@ -3,14 +3,14 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useGetList, useNotify } from "ra-core";
-import { ArrowDownToLine, ArrowLeft, BarChart3, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, DollarSign, Download, Eye, MoreHorizontal, Pencil, Percent, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, BarChart3, CalendarDays, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, DollarSign, Download, Eye, History, MoreHorizontal, Pencil, Percent, Plus, Trash2, Upload } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FormProvider, useForm } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { FinancialKpiCards } from "@/components/financial-kpi-cards";
-import { CompactSelectInput } from "@/components/forms/form_order";
+import { SelectInput } from "@/components/select-input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +34,9 @@ import type {
 } from "@/app/resources/erp/reales/model";
 
 import { BudgetClearDialog } from "./panel/BudgetClearDialog";
+import styles from "./panel/monthly-panel.module.css";
+import annualStyles from "./panel/annual-panel.module.css";
+import { HistoricalBudgetSummary, HistoricalBudgetTable } from "./panel/HistoricalBudgetTable";
 import { BudgetCopyDialog } from "./panel/BudgetCopyDialog";
 import { BudgetExportDialog } from "./panel/BudgetExportDialog";
 import {
@@ -117,7 +120,7 @@ type HeaderFilterChoice = {
 };
 
 type IncomeRealMode = "manual" | "contab";
-type PanelViewMode = "monthly" | "annual";
+type PanelViewMode = "monthly" | "annual" | "historical";
 
 type HeaderFiltersFormValues = {
   estado: string;
@@ -158,16 +161,16 @@ const ErpPresupuestoPanelFilters = ({
 
   return (
     <FormProvider {...form}>
-      <div className="list-filters pointer-events-auto flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className={cn("list-filters pointer-events-auto flex min-w-0 flex-1 flex-wrap items-center gap-3", styles.filters)}>
         <div className="filter-field pointer-events-auto relative flex flex-row items-center gap-1 sm:gap-2">
-          <CompactSelectInput
+          <SelectInput
             source="estado"
             label="Estado"
             choices={PROJECT_ESTADO_FILTER_CHOICES}
             optionText="name"
             optionValue="id"
             disableClear
-            className="w-[150px]"
+            className="w-[160px]"
             onSelectionChange={(value) => {
               onEstadoChange(value);
               onProjectChange("all");
@@ -175,14 +178,14 @@ const ErpPresupuestoPanelFilters = ({
           />
         </div>
         <div className="filter-field pointer-events-auto relative flex flex-row items-center gap-1 sm:gap-2">
-          <CompactSelectInput
+          <SelectInput
             source="proyecto"
             label="Proyecto"
             choices={projectChoices}
             optionText="name"
             optionValue="id"
             disableClear
-            className="w-[260px]"
+            className="w-[220px]"
             onSelectionChange={onProjectChange}
           />
         </div>
@@ -235,7 +238,7 @@ const IncomeRealModeSelector = ({
   <span className="relative inline-flex h-9 items-center">
     <select
       value={value}
-      className="h-9 w-[132px] appearance-none rounded-md border border-input bg-background py-0 pl-3 pr-7 text-[10px] font-medium leading-none text-slate-700 shadow-xs outline-none transition-colors hover:text-slate-900 focus:border-ring focus:text-slate-900"
+      className="h-9 w-[150px] appearance-none rounded-md border border-input bg-background py-0 pl-3 pr-7 text-xs font-medium leading-none text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
       title="Origen ingreso real"
       aria-label="Origen ingreso real"
       onClick={(event) => event.stopPropagation()}
@@ -298,63 +301,68 @@ const summarizeAnnualValues = (
 const monthsForYear = (year: number) =>
   Array.from({ length: 12 }, (_, month) => `${year}-${String(month + 1).padStart(2, "0")}`);
 
+const isAnnualRealMonth = (
+  month: string,
+  activeMonth: string | null,
+  closedMonths: ReadonlySet<string>,
+) => activeMonth ? month <= activeMonth : closedMonths.has(month);
+
+const getAnnualProjection = (
+  periods: AnnualMonthComparison[],
+  months: string[],
+  activeMonth: string | null,
+  closedMonths: ReadonlySet<string>,
+) => periods.reduce((total, period, index) => {
+  const useReal = isAnnualRealMonth(months[index], activeMonth, closedMonths);
+  return {
+    result: total.result + (useReal ? period.real : period.budget),
+    cost: total.cost + (useReal ? period.realCost : period.budgetCost),
+  };
+}, { result: 0, cost: 0 });
+
+const AnnualMarginValue = ({ result, cost }: { result: number; cost: number }) => {
+  const margin = getProfitabilityPercent(result, cost);
+  return (
+    <span
+      className={cn(annualStyles.marginValue, getNegativeOnlyColorClass(margin))}
+      title="Margen sobre costo: resultado / egresos × 100"
+      aria-label={`Margen sobre costo: ${formatPercent(margin)}`}
+    >{formatPercent(margin)}</span>
+  );
+};
+
 const AnnualComparisonCell = ({
   values,
-  total = false,
-  closed = false,
+  useReal,
   active = false,
-  useRealMargin,
-  showMargin = false,
+  quarterStart = false,
 }: {
   values: AnnualMonthComparison;
-  total?: boolean;
-  closed?: boolean;
+  useReal: boolean;
   active?: boolean;
-  useRealMargin: boolean;
-  showMargin?: boolean;
+  quarterStart?: boolean;
 }) => (
   <td
-    className={cn(
-      "border-l border-border/50 px-1 py-1 text-right tabular-nums",
-      closed && !total && "bg-muted/15 opacity-60",
-      active && !total && "border-l-2 border-sky-300 bg-sky-50/80 dark:border-sky-800 dark:bg-sky-950/30",
-      total && "border-l-2 border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800",
-    )}
-    title={`Real: ${formatAnnualMillions(values.real)} · Presupuestado: ${formatAnnualMillions(values.budget)}`}
+    data-active={active}
+    data-quarter-start={quarterStart}
+    data-source={useReal ? "real" : "budget"}
+    className={annualStyles.monthCell}
+    title={`Real: ${formatAnnualMillions(values.real)} · Presupuesto: ${formatAnnualMillions(values.budget)} · Margen sobre costo real: ${formatPercent(getProfitabilityPercent(values.real, values.realCost))} · presupuestado: ${formatPercent(getProfitabilityPercent(values.budget, values.budgetCost))}`}
   >
-    <span className={cn("flex items-center justify-between gap-1 text-[9px] font-semibold leading-tight", getNegativeOnlyColorClass(values.real))}>
-      <span className="text-[7px] font-medium text-muted-foreground">RE</span>
-      <span>{formatAnnualMillions(values.real, false)}</span>
+    <span className={cn(annualStyles.primaryValue, getNegativeOnlyColorClass(useReal ? values.real : values.budget))}>
+      {formatAnnualMillions(useReal ? values.real : values.budget, false)}
     </span>
-    <span className={cn("mt-0.5 flex items-center justify-between gap-1 text-[9px] font-semibold leading-tight", getNegativeOnlyColorClass(values.budget))}>
-      <span className="text-[7px] font-medium text-muted-foreground">PR</span>
-      <span>{formatAnnualMillions(values.budget, false)}</span>
-    </span>
-    {showMargin && <span
-      className="mt-0.5 flex items-center justify-between gap-1 text-[8px] font-medium leading-tight text-muted-foreground"
-      title={`Margen sobre costo ${useRealMargin ? "real" : "presupuestado"}: resultado / egresos × 100`}
-    >
-      <span className="text-[7px]">MR</span>
-      <span>{formatPercent(getProfitabilityPercent(
-        useRealMargin ? values.real : values.budget,
-        useRealMargin ? values.realCost : values.budgetCost,
-      ))}</span>
-    </span>}
+    <AnnualMarginValue result={useReal ? values.real : values.budget} cost={useReal ? values.realCost : values.budgetCost} />
   </td>
 );
 
 const AccumulatedCell = ({ values }: { values: AccumulatedValues }) => (
-  <td
-    className="border-l-2 border-slate-300 bg-slate-200/70 px-1 py-1 text-right tabular-nums dark:border-slate-700 dark:bg-slate-800"
-    title={`Real: ${formatAnnualMillions(values.historico)} · Actualizado: ${formatAnnualMillions(values.actual)}`}
-  >
-    <span className={cn("flex items-center justify-between gap-1 text-[9px] font-semibold leading-tight", getNegativeOnlyColorClass(values.historico))}>
-      <span className="text-[7px] font-medium text-muted-foreground">RE</span>
-      <span>{formatAnnualMillions(values.historico)}</span>
+  <td className={annualStyles.historyCell} title={`Real: ${formatAnnualMillions(values.historico)} · Ajustado: ${formatAnnualMillions(values.actual)}`}>
+    <span className={cn(annualStyles.primaryValue, getNegativeOnlyColorClass(values.historico))}>
+      {formatAnnualMillions(values.historico, false)}
     </span>
-    <span className={cn("mt-0.5 flex items-center justify-between gap-1 text-[9px] font-semibold leading-tight", getNegativeOnlyColorClass(values.actual))}>
-      <span className="text-[7px] font-medium text-muted-foreground">Ac</span>
-      <span>{formatAnnualMillions(values.actual)}</span>
+    <span className={annualStyles.adjustedValue} aria-label={`Total ajustado: ${formatAnnualMillions(values.actual)}`}>
+      {formatAnnualMillions(values.actual, false)}
     </span>
   </td>
 );
@@ -364,23 +372,11 @@ const AnnualTotalCell = ({
   projected,
 }: {
   values: AnnualComparison;
-  projected: number;
+  projected: { result: number; cost: number };
 }) => (
-  <td className="border-l-2 border-slate-300 bg-slate-100 px-1 py-1 text-right tabular-nums dark:border-slate-700 dark:bg-slate-800">
-    {([
-      ["RE", "Real", values.real],
-      ["PR", "Presupuesto", values.budget],
-      ["PY", "Proyectado", projected],
-    ] as const).map(([label, description, value]) => (
-      <span
-        key={label}
-        className={cn("flex items-center justify-between gap-1 text-[9px] font-semibold leading-tight", getNegativeOnlyColorClass(value))}
-        title={`${description}: ${formatAnnualMillions(value)}`}
-      >
-        <span className="text-[7px] font-medium text-muted-foreground">{label}</span>
-        <span>{formatAnnualMillions(value)}</span>
-      </span>
-    ))}
+  <td className={annualStyles.totalCell} title={`Real: ${formatAnnualMillions(values.real)} · Presupuesto: ${formatAnnualMillions(values.budget)} · Proyección: ${formatAnnualMillions(projected.result)}`}>
+    <span className={cn(annualStyles.primaryValue, getNegativeOnlyColorClass(projected.result))}>{formatAnnualMillions(projected.result, false)}</span>
+    <AnnualMarginValue result={projected.result} cost={projected.cost} />
   </td>
 );
 
@@ -395,7 +391,6 @@ const AnnualPanelRow = ({
   getRealIncome,
   closedMonths,
   activeMonth,
-  realMarginMonths,
   accumulated,
 }: {
   label: string;
@@ -408,7 +403,6 @@ const AnnualPanelRow = ({
   getRealIncome?: (month: string, values: MonthValues) => number;
   closedMonths: ReadonlySet<string>;
   activeMonth: string | null;
-  realMarginMonths: ReadonlySet<string>;
   accumulated: AccumulatedValues;
 }) => {
   const periodValues = months.map((month) =>
@@ -419,46 +413,35 @@ const AnnualPanelRow = ({
     months,
     getRealIncome,
   );
-  const projected = periodValues.reduce((value, period, index) => {
-    const month = months[index];
-    const useReal = activeMonth
-      ? month <= activeMonth
-      : closedMonths.has(month);
-    return value + (useReal ? period.real : period.budget);
-  }, 0);
-  const rowClass = {
-    0: "bg-background font-semibold hover:bg-muted/30",
-    1: "bg-muted/20 font-medium hover:bg-muted/30",
-    2: "bg-background text-muted-foreground hover:bg-muted/20",
-  }[level];
+  const projected = getAnnualProjection(periodValues, months, activeMonth, closedMonths);
 
   return (
-    <tr className={cn("border-b border-border/60 transition-colors", rowClass)}>
-      <td className="sticky left-0 z-[1] border-r border-border/60 bg-inherit px-1.5 py-1.5 text-[8px]">
+    <tr data-level={level} data-expanded={Boolean(expanded)}>
+      <th scope="row" className={annualStyles.entityCell}>
         <div className="flex min-w-0 items-center" style={{ paddingLeft: level * 16 }}>
           {expandable ? (
             <button
               type="button"
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+              className={annualStyles.expandButton}
               onClick={onToggle}
-              aria-label={expanded ? "Contraer" : "Expandir"}
+              aria-label={`${expanded ? "Contraer" : "Expandir"} ${label}`}
+              aria-expanded={expanded}
             >
               {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             </button>
           ) : (
-            <span className="block size-5 shrink-0" />
+            <span className={annualStyles.expandSpacer} />
           )}
-          <span className="truncate" title={label}>{label}</span>
+          <span className={annualStyles.entityLabel} title={label}>{label}</span>
         </div>
-      </td>
+      </th>
       {periodValues.map((values, index) => (
         <AnnualComparisonCell
           key={months[index]}
           values={values}
-          closed={closedMonths.has(months[index])}
           active={activeMonth === months[index]}
-          useRealMargin={realMarginMonths.has(months[index])}
-          showMargin={level === 0}
+          quarterStart={index % 3 === 0}
+          useReal={isAnnualRealMonth(months[index], activeMonth, closedMonths)}
         />
       ))}
       <AnnualTotalCell values={total} projected={projected} />
@@ -478,7 +461,6 @@ const AnnualBudgetTable = ({
   expandedRubros,
   closedMonths,
   activeMonth,
-  realMarginMonths,
   accumulatedRows,
   onToggleProject,
   onToggleRubro,
@@ -494,7 +476,6 @@ const AnnualBudgetTable = ({
   expandedRubros: Set<string>;
   closedMonths: ReadonlySet<string>;
   activeMonth: string | null;
-  realMarginMonths: ReadonlySet<string>;
   accumulatedRows: RealProject[];
   onToggleProject: (projectId: number) => void;
   onToggleRubro: (key: string) => void;
@@ -541,46 +522,42 @@ const AnnualBudgetTable = ({
     }),
     { historico: 0, actual: 0 },
   );
-  const projectedTotal = totalByMonth.reduce((value, period, index) => {
-    const month = months[index];
-    const useReal = activeMonth
-      ? month <= activeMonth
-      : closedMonths.has(month);
-    return value + (useReal ? period.real : period.budget);
-  }, 0);
+  const projectedTotal = getAnnualProjection(totalByMonth, months, activeMonth, closedMonths);
   const colSpan = months.length + 3;
 
   return (
-    <table className="w-max table-fixed border-collapse">
+    <table className={annualStyles.table} aria-describedby="annual-table-description">
+      <caption className="sr-only">Evolución mensual del resultado por proyecto, rubro y cuenta. Importes en millones de pesos.</caption>
       <colgroup>
-        <col className="w-[220px]" />
-        {months.map((month) => <col key={month} className="w-[68px]" />)}
-        <col className="w-[100px]" />
-        <col className="w-[100px]" />
+        <col className={annualStyles.entityColumn} />
+        {months.map((month) => <col key={month} className={annualStyles.monthColumn} />)}
+        <col className={annualStyles.totalColumn} />
+        <col className={annualStyles.historyColumn} />
       </colgroup>
       <thead>
-        <tr className="border-b border-border bg-muted/30">
-          <th className="sticky left-0 z-20 border-r border-border bg-muted/30 px-1.5 py-1.5 text-left text-[9px] font-semibold">
-            Proyecto / Rubro / Cuenta
+        <tr className={annualStyles.quarterRow}>
+          <th scope="col" rowSpan={2} className={annualStyles.entityHeading}>Proyecto / rubro / cuenta</th>
+          {["1.er trimestre", "2.º trimestre", "3.er trimestre", "4.º trimestre"].map((label) => (
+            <th key={label} scope="colgroup" colSpan={3}>{label}</th>
+          ))}
+          <th scope="col" rowSpan={2} className={annualStyles.totalHeading}>
+            Total anual
           </th>
-          {months.map((month) => (
+          <th scope="col" rowSpan={2} className={annualStyles.historyHeading}>Histórico<span>Real / ajustado</span></th>
+        </tr>
+        <tr className={annualStyles.monthRow}>
+          {months.map((month, index) => (
             <th
               key={month}
-              className={cn(
-                "border-l border-border/50 px-1 py-1 text-center text-[9px] font-semibold capitalize text-slate-700",
-                closedMonths.has(month) && "bg-muted/15 text-muted-foreground opacity-60",
-                activeMonth === month && "border-l-2 border-sky-300 bg-sky-100 text-sky-950 opacity-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100",
-              )}
+              scope="col"
+              data-active={activeMonth === month}
+              data-quarter-start={index % 3 === 0}
+              title={`${formatMonthLabel(month)}${activeMonth === month ? " · Período activo" : ""}`}
             >
-              <span className="block">{formatAnnualMonth(month)}</span>
+              {formatAnnualMonth(month)}
+              <span className={annualStyles.sourceLabel}>{isAnnualRealMonth(month, activeMonth, closedMonths) ? "Real" : "Presup."}</span>
             </th>
           ))}
-          <th className="border-l-2 border-slate-300 bg-slate-100 px-1 py-1 text-center text-[9px] font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800">
-            <span className="block">Total Anual</span>
-          </th>
-          <th className="border-l-2 border-slate-300 bg-slate-200/70 px-1 py-1 text-center text-[9px] font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800">
-            <span className="block">Total histórico</span>
-          </th>
         </tr>
       </thead>
       <tbody>
@@ -614,7 +591,6 @@ const AnnualBudgetTable = ({
                 expandable={visibleRubros.length > 0}
                 expanded={projectExpanded}
                 onToggle={() => onToggleProject(project.proyecto_id)}
-                realMarginMonths={realMarginMonths}
                 closedMonths={closedMonths}
                 activeMonth={activeMonth}
                 accumulated={accumulatedProject?.total ?? { historico: 0, actual: 0 }}
@@ -636,7 +612,6 @@ const AnnualBudgetTable = ({
                       expandable={rubro.cuentas.length > 0}
                       expanded={rubroExpanded}
                       onToggle={() => onToggleRubro(rubroKey)}
-                      realMarginMonths={realMarginMonths}
                       closedMonths={closedMonths}
                       activeMonth={activeMonth}
                       accumulated={accumulatedRubro?.total ?? { historico: 0, actual: 0 }}
@@ -649,7 +624,6 @@ const AnnualBudgetTable = ({
                         months={months}
                         monthValues={cuenta.months}
                         getRealIncome={detailRealIncome(isHiddenRubro(rubro))}
-                        realMarginMonths={realMarginMonths}
                         closedMonths={closedMonths}
                         activeMonth={activeMonth}
                         accumulated={
@@ -668,16 +642,15 @@ const AnnualBudgetTable = ({
       </tbody>
       {!isLoading && !isError && rows.length > 0 ? (
         <tfoot>
-          <tr className="border-t-2 border-slate-300 bg-muted/30 dark:border-slate-700">
-            <th className="sticky left-0 z-10 border-r border-border bg-muted/30 px-1.5 py-2 text-left text-[10px] font-bold">Total</th>
+          <tr>
+            <th scope="row" className={annualStyles.entityCell}>Total mensual</th>
             {totalByMonth.map((values, index) => (
               <AnnualComparisonCell
                 key={months[index]}
                 values={values}
-                closed={closedMonths.has(months[index])}
                 active={activeMonth === months[index]}
-                useRealMargin={realMarginMonths.has(months[index])}
-                showMargin
+                quarterStart={index % 3 === 0}
+                useReal={isAnnualRealMonth(months[index], activeMonth, closedMonths)}
               />
             ))}
             <AnnualTotalCell values={grandTotal} projected={projectedTotal} />
@@ -688,6 +661,7 @@ const AnnualBudgetTable = ({
     </table>
   );
 };
+
 
 const metricCellClassName =
   "w-[84px] min-w-[84px] max-w-[84px] overflow-hidden border-l border-border/40 px-1.5 text-right tabular-nums";
@@ -759,7 +733,7 @@ const MonthlyComparisonCell = ({
   total = false,
   children,
   margins,
-  budgetLabel = "Presu",
+  budgetLabel = "Presup.",
   showVariation = true,
   emphasized = true,
 }: {
@@ -793,7 +767,7 @@ const MonthlyComparisonCell = ({
           : "bg-sky-50/50 dark:bg-sky-950/10"
         : "border-l-2 border-l-slate-200 bg-slate-50/70 dark:border-l-slate-700 dark:bg-slate-900/40")}
   >
-    <span className={cn("grid items-center gap-x-1 gap-y-0 leading-[1.1]",
+    <span data-comparison-grid data-margins={Boolean(margins)} className={cn("grid items-center gap-x-1 gap-y-0 leading-[1.1]",
       compact ? "auto-rows-[minmax(11px,auto)]" : "auto-rows-[minmax(12px,auto)]",
       margins ? "grid-cols-[26px_minmax(0,1fr)_36px_36px]" : "grid-cols-[26px_minmax(0,1fr)]")}>
       <span className={cn("text-left font-medium text-muted-foreground", emphasized ? "text-[8px]" : "text-[7px]")}>Real</span>
@@ -815,7 +789,7 @@ const MonthlyComparisonCell = ({
         <MarginPercentValue label="C" value={margins.budgetCost} title={`Margen ${budgetLabel === "Ajust" ? "ajustado" : "presupuestado"} sobre costo`} subdued={!emphasized} />
       </>}
       {showVariation && <>
-        <span className="text-left text-[7px] font-medium text-muted-foreground">Var</span>
+        <span className="text-left text-[7px] font-medium text-muted-foreground">Variación</span>
         <span className={cn("text-[8px] font-medium", getNegativeOnlyColorClass(variation))}>{formatPercent(variation)}</span>
         {margins && <span className="col-span-2" />}
       </>}
@@ -960,6 +934,8 @@ const PresupuestoPanelRow = ({
 
   return (
     <tr
+      data-level={level}
+      data-expanded={expanded}
       className={cn(
         "group border-b border-border/60 transition-colors hover:bg-muted/30",
         level === 0 && "bg-background",
@@ -1391,8 +1367,10 @@ export const ErpPresupuestoPanel = () => {
   );
   const [isMonthPickerOpen, setIsMonthPickerOpen] = useState(false);
   const [viewMode, setViewMode] = useState<PanelViewMode>("monthly");
+  const [expandedHistoricalYears, setExpandedHistoricalYears] = useState<Set<number>>(new Set());
   const [incomeRealMode, setIncomeRealMode] = useState<IncomeRealMode>("contab");
   const [includeHonorarios, setIncludeHonorarios] = useState(true);
+  const [includeThirdPartyWork, setIncludeThirdPartyWork] = useState(true);
 
   const { data: cashPeriods = [], isPending: cashPeriodsPending } =
     useGetList<ErpCashPeriodo>("erp/cash/periodos", {
@@ -1420,13 +1398,6 @@ export const ErpPresupuestoPanel = () => {
     [cashPeriods],
   );
 
-  const realMarginMonthKeys = useMemo(
-    () => new Set(cashPeriods
-      .filter((period) => period.estado === "CERRADO" || period.estado === "EN_CIERRE")
-      .map((period) => period.fecha_periodo.slice(0, 7))),
-    [cashPeriods],
-  );
-
   useEffect(() => {
     if (closedPeriodDefaultApplied.current || cashPeriodsPending) return;
     closedPeriodDefaultApplied.current = true;
@@ -1436,14 +1407,14 @@ export const ErpPresupuestoPanel = () => {
   const annualSelectedYear = Math.max(ANNUAL_START_YEAR, startMonth.getFullYear());
   const fechaDesde = useMemo(
     () =>
-      viewMode === "annual"
+      viewMode !== "monthly"
         ? `${annualSelectedYear}-01-01`
         : formatDateParam(startMonth),
     [annualSelectedYear, startMonth, viewMode],
   );
   const fechaHasta = useMemo(
     () =>
-      viewMode === "annual"
+      viewMode !== "monthly"
         ? `${annualSelectedYear}-12-31`
         : formatDateParam(getMonthEnd(addMonths(startMonth, MONTHS_VISIBLE - 1))),
     [annualSelectedYear, startMonth, viewMode],
@@ -1455,11 +1426,12 @@ export const ErpPresupuestoPanel = () => {
     search.set("fecha_hasta", fechaHasta);
     search.set("estado", selectedEstado);
     search.set("incluir_honorarios", String(includeHonorarios));
+    search.set("incluir_trabajos_terceros", String(includeThirdPartyWork));
     if (selectedProjectId !== "all") {
       search.set("proyecto_id", selectedProjectId);
     }
     return search.toString();
-  }, [fechaDesde, fechaHasta, includeHonorarios, selectedEstado, selectedProjectId]);
+  }, [fechaDesde, fechaHasta, includeHonorarios, includeThirdPartyWork, selectedEstado, selectedProjectId]);
   const openPeriodBudgetForm = (month: string) => {
     setBudgetFormRequest({
       mode: "create",
@@ -1517,6 +1489,7 @@ export const ErpPresupuestoPanel = () => {
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["erp-presupuestos-panel", params],
+    enabled: viewMode !== "historical",
     queryFn: () =>
       fetchJsonWithAuth<PanelResponse>(
         `${apiUrl}/erp/presupuestos/panel?${params}`,
@@ -1527,12 +1500,14 @@ export const ErpPresupuestoPanel = () => {
     const search = new URLSearchParams();
     search.set("anio_desde", String(ANNUAL_START_YEAR));
     search.set("anio_hasta", String(annualSelectedYear));
+    search.set("incluir_trabajos_terceros", String(includeThirdPartyWork));
     search.set("estado", selectedEstado);
+    if (viewMode === "historical") search.set("incluir_meses", "true");
     if (selectedProjectId !== "all") {
       search.set("proyecto_id", selectedProjectId);
     }
     return search.toString();
-  }, [annualSelectedYear, selectedEstado, selectedProjectId]);
+  }, [annualSelectedYear, includeThirdPartyWork, selectedEstado, selectedProjectId, viewMode]);
   const {
     data: accumulatedData,
     isLoading: accumulatedLoading,
@@ -1556,15 +1531,19 @@ export const ErpPresupuestoPanel = () => {
       ),
   });
 
+  const filteredMovimientosRequest = useMemo(() => movimientosRequest ? {
+    ...movimientosRequest,
+    incluir_trabajos_terceros: includeThirdPartyWork,
+  } : null, [movimientosRequest, includeThirdPartyWork]);
   const {
     data: movimientosData,
     isLoading: movimientosLoading,
     isError: movimientosError,
   } = useQuery({
-    queryKey: ["erp-presupuestos-panel-movimientos", movimientosRequest],
+    queryKey: ["erp-presupuestos-panel-movimientos", filteredMovimientosRequest],
     queryFn: () =>
       fetchJsonWithAuth<MovimientoResponse>(
-        buildMovimientosUrl(movimientosRequest as MovimientoRequest),
+        buildMovimientosUrl(filteredMovimientosRequest as MovimientoRequest),
       ),
     enabled: Boolean(movimientosRequest),
   });
@@ -1709,15 +1688,21 @@ export const ErpPresupuestoPanel = () => {
     getProfitabilityPercent(panelKpis.resultado, panelKpis.egresos) ?? 0;
   const navigationLabel = useMemo(
     () =>
-      viewMode === "annual"
+      viewMode === "historical"
+        ? `${ANNUAL_START_YEAR} – ${annualSelectedYear}`
+        : viewMode === "annual"
         ? String(annualSelectedYear)
-        : formatMonthLabel(fechaDesde.slice(0, 7)),
-    [annualSelectedYear, fechaDesde, viewMode],
+        : new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(startMonth),
+    [annualSelectedYear, startMonth, viewMode],
   );
   const selectedMonthKey = fechaDesde.slice(0, 7);
   const annualMonths = useMemo(
     () => monthsForYear(annualSelectedYear),
     [annualSelectedYear],
+  );
+  const historicalYears = useMemo(
+    () => accumulatedData?.years ?? Array.from({ length: annualSelectedYear - ANNUAL_START_YEAR + 1 }, (_, index) => ANNUAL_START_YEAR + index),
+    [accumulatedData, annualSelectedYear],
   );
   const activeCashMonth = useMemo(() => {
     const periods = [...cashPeriods].sort((left, right) =>
@@ -1750,7 +1735,7 @@ export const ErpPresupuestoPanel = () => {
     setStartMonth((current) =>
       addMonths(
         current,
-        direction * (viewMode === "annual" ? 12 : MONTH_NAVIGATION_STEP),
+        direction * (viewMode !== "monthly" ? 12 : MONTH_NAVIGATION_STEP),
       ),
     );
   };
@@ -1760,6 +1745,15 @@ export const ErpPresupuestoPanel = () => {
       const next = new Set(current);
       if (next.has(projectId)) next.delete(projectId);
       else next.add(projectId);
+      return next;
+    });
+  };
+
+  const toggleHistoricalYear = (year: number) => {
+    setExpandedHistoricalYears((current) => {
+      const next = new Set(current);
+      if (next.has(year)) next.delete(year);
+      else next.add(year);
       return next;
     });
   };
@@ -1786,10 +1780,26 @@ export const ErpPresupuestoPanel = () => {
     navigate("/erp/presupuestos");
   };
 
+  const monthlyColumns = (
+    <colgroup>
+      <col className="w-[190px]" />
+      {months.map((month) => (
+        <Fragment key={`${month}-cols`}>
+          <col className="w-[34px]" />
+          <col className="w-[160px]" />
+          <col className="w-[160px]" />
+          <col className="w-[188px]" />
+          <col className="w-[32px]" />
+        </Fragment>
+      ))}
+      <col className="w-[188px]" />
+    </colgroup>
+  );
+
   return (
-    <div className="max-w-[1400px] px-2 py-3 sm:p-6">
-      <div className="mb-3 flex flex-col gap-2">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <div data-view={viewMode} className={cn("mx-auto w-full min-w-0 max-w-[1600px] px-3 py-3 sm:px-6 sm:py-4 lg:px-8", styles.panel)}>
+      <div className={cn("mb-3 flex flex-col gap-2", styles.summary)}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Button
               type="button"
@@ -1800,11 +1810,57 @@ export const ErpPresupuestoPanel = () => {
               <ArrowLeft className="mr-1 h-3.5 w-3.5" />
               Volver
             </Button>
-            <h1 className="text-xl font-semibold tracking-tight">Presupuestos ERP</h1>
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Presupuestos ERP</h1>
+            </div>
+          </div>
+          <div className="flex h-9 items-center rounded-md border border-primary/30 bg-primary/5 p-0.5 shadow-sm">
+            <Button
+              type="button"
+              variant={viewMode === "monthly" ? "default" : "ghost"}
+              className="h-8 rounded px-3 text-xs"
+              aria-pressed={viewMode === "monthly"}
+              onClick={() => {
+                setViewMode("monthly");
+                setIsMonthPickerOpen(false);
+                if (defaultMonthlyPeriod) setStartMonth(defaultMonthlyPeriod);
+              }}
+            >
+              <CalendarDays className="size-3.5" />
+              Mensual
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === "annual" ? "default" : "ghost"}
+              className="h-8 rounded px-3 text-xs"
+              aria-pressed={viewMode === "annual"}
+              onClick={() => {
+                setViewMode("annual");
+                setIsMonthPickerOpen(false);
+                setStartMonth(todayStart);
+              }}
+            >
+              <CalendarRange className="size-3.5" />
+              Anual
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === "historical" ? "default" : "ghost"}
+              className="h-8 rounded px-3 text-xs"
+              aria-pressed={viewMode === "historical"}
+              onClick={() => {
+                setViewMode("historical");
+                setIsMonthPickerOpen(false);
+                setStartMonth(todayStart);
+              }}
+            >
+              <History className="size-3.5" />
+              Histórica
+            </Button>
           </div>
         </div>
-        <div className="mb-1 w-full min-w-0 rounded-lg bg-muted/30 p-1 sm:mb-2 sm:p-2">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="w-full min-w-0 rounded-xl border border-border/70 bg-muted/10 px-3 py-2">
+          <div className="flex flex-wrap items-end gap-3">
             <ErpPresupuestoPanelFilters
               selectedEstado={selectedEstado}
               selectedProjectId={selectedProjectId}
@@ -1818,45 +1874,17 @@ export const ErpPresupuestoPanel = () => {
                 })),
               ]}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex h-9 items-center rounded-md border border-primary/30 bg-primary/5 p-0.5 shadow-sm">
-                <Button
-                  type="button"
-                  variant={viewMode === "monthly" ? "default" : "ghost"}
-                  className="h-7 rounded px-2.5 text-[10px]"
-                  onClick={() => {
-                    setViewMode("monthly");
-                    setIsMonthPickerOpen(false);
-                    if (defaultMonthlyPeriod) setStartMonth(defaultMonthlyPeriod);
-                  }}
-                >
-                  <CalendarDays className="size-3.5" />
-                  Mensual
-                </Button>
-                <Button
-                  type="button"
-                  variant={viewMode === "annual" ? "default" : "ghost"}
-                  className="h-7 rounded px-2.5 text-[10px]"
-                  onClick={() => {
-                    setViewMode("annual");
-                    setIsMonthPickerOpen(false);
-                    setStartMonth(todayStart);
-                  }}
-                >
-                  <CalendarRange className="size-3.5" />
-                  Anual
-                </Button>
-              </div>
+            <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-2", styles.periodControls)}>
               <div className="flex h-9 items-center rounded-md border border-input bg-background shadow-xs">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-7 rounded-r-none"
+                  className="h-9 w-9 rounded-r-none"
                   onClick={() => moveVisiblePeriod(-1)}
-                  disabled={viewMode === "annual" && annualSelectedYear <= ANNUAL_START_YEAR}
-                  aria-label={viewMode === "annual" ? "Año anterior" : "Mes anterior"}
-                  title={viewMode === "annual" ? "Año anterior" : "Mes anterior"}
+                  disabled={viewMode !== "monthly" && annualSelectedYear <= ANNUAL_START_YEAR}
+                  aria-label={viewMode !== "monthly" ? "Año anterior" : "Mes anterior"}
+                  title={viewMode !== "monthly" ? "Año anterior" : "Mes anterior"}
                 >
                   <ChevronLeft className="size-3" />
                 </Button>
@@ -1865,15 +1893,15 @@ export const ErpPresupuestoPanel = () => {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="h-8 min-w-[132px] rounded-none border-x border-input px-2 text-[11px] font-semibold text-slate-800 hover:bg-muted/50"
-                      aria-label={viewMode === "annual" ? "Seleccionar año final" : "Seleccionar mes"}
-                      title={viewMode === "annual" ? "Seleccionar año final" : "Seleccionar mes"}
+                      className="h-8 min-w-[132px] rounded-none border-x border-input px-3 text-sm font-semibold capitalize hover:bg-muted/50"
+                      aria-label={viewMode !== "monthly" ? "Seleccionar año final" : "Seleccionar mes"}
+                      title={viewMode !== "monthly" ? "Seleccionar año final" : "Seleccionar mes"}
                     >
                       {navigationLabel}
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent align="center" className="w-[210px] p-2">
-                    {viewMode === "annual" ? (
+                    {viewMode !== "monthly" ? (
                       <div className="grid grid-cols-3 gap-1">
                         {annualYearOptions.map((year) => (
                           <Button
@@ -1914,17 +1942,30 @@ export const ErpPresupuestoPanel = () => {
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-7 rounded-l-none"
+                  className="h-9 w-9 rounded-l-none"
                   onClick={() => moveVisiblePeriod(1)}
-                  aria-label={viewMode === "annual" ? "Año siguiente" : "Mes siguiente"}
-                  title={viewMode === "annual" ? "Año siguiente" : "Mes siguiente"}
+                  aria-label={viewMode !== "monthly" ? "Año siguiente" : "Mes siguiente"}
+                  title={viewMode !== "monthly" ? "Año siguiente" : "Mes siguiente"}
                 >
                   <ChevronRight className="size-3" />
                 </Button>
               </div>
               <label
+                htmlFor="incluir-trabajos-terceros"
+                className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-1 text-xs font-medium text-muted-foreground sm:ml-auto"
+                title="Incluir o excluir los rubros de trabajos de terceros de los importes y totales del panel"
+              >
+                <Switch
+                  id="incluir-trabajos-terceros"
+                  checked={includeThirdPartyWork}
+                  onCheckedChange={setIncludeThirdPartyWork}
+                  aria-label="Incluir trabajos de terceros"
+                />
+                <span>Trabajos de terceros</span>
+              </label>
+              {viewMode !== "historical" && <><label
                 htmlFor="incluir-honorarios-proyecto"
-                className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input bg-background px-3 text-xs font-medium text-slate-700 shadow-xs"
+                className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-1 text-xs font-medium text-muted-foreground"
                 title={`Incluir o excluir la cuenta ${HONORARIOS_PROYECTO_CUENTA} de todos los totales del panel`}
               >
                 <Switch
@@ -1939,14 +1980,16 @@ export const ErpPresupuestoPanel = () => {
                 value={incomeRealMode}
                 onChange={setIncomeRealMode}
               />
+              </>}
             </div>
           </div>
         </div>
-        <FinancialKpiCards
+        {viewMode === "historical" ? <HistoricalBudgetSummary rows={accumulatedData?.rows ?? []} years={historicalYears} isLoading={accumulatedLoading} isError={accumulatedError} /> : <FinancialKpiCards
+          presentation="comfortable"
           items={[
             {
               key: "ingresos",
-              title: "Ingresos",
+              title: viewMode === "annual" ? "Ingresos reales" : "Ingresos",
               value: panelKpis.ingresos,
               budget: panelKpis.presupuestoIngresos,
               emphasizeBudget: true,
@@ -1956,7 +1999,7 @@ export const ErpPresupuestoPanel = () => {
             },
             {
               key: "egresos",
-              title: "Egresos",
+              title: viewMode === "annual" ? "Egresos reales" : "Egresos",
               value: panelKpis.egresos,
               detail: `${formatEmployees(panelKpis.empleados)} personas`,
               detailTitle: `Total personas: ${formatEmployees(panelKpis.empleados)}`,
@@ -1968,7 +2011,7 @@ export const ErpPresupuestoPanel = () => {
             },
             {
               key: "resultado",
-              title: "Resultado",
+              title: viewMode === "annual" ? "Resultado real" : "Resultado",
               value: panelKpis.resultado,
               budget: panelKpis.presupuestoResultado,
               emphasizeBudget: true,
@@ -1978,7 +2021,7 @@ export const ErpPresupuestoPanel = () => {
             },
             {
               key: "margen",
-              title: "Margen / ingreso",
+              title: viewMode === "annual" ? "Margen real / ingreso" : "Margen / ingreso",
               value: panelMargin,
               valueType: "percent",
               secondaryMetric: {
@@ -1995,12 +2038,26 @@ export const ErpPresupuestoPanel = () => {
               iconClassName: "bg-amber-500",
             },
           ]}
-        />
+        />}
       </div>
 
-      <div className="overflow-hidden rounded-md border border-border bg-background">
-        <div className="overflow-auto">
-          {viewMode === "annual" ? (
+      <div className={cn("min-w-0 overflow-hidden rounded-xl border border-border bg-background", styles.detailSection, viewMode !== "monthly" && annualStyles.section)}>
+        <div className={cn("overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", styles.monthlyScroll, viewMode !== "monthly" && annualStyles.scroll)} tabIndex={0} role="region" aria-label={viewMode === "historical" ? "Evolución histórica por proyecto" : viewMode === "monthly" ? "Presupuesto mensual por proyecto" : "Presupuesto anual por proyecto"}>
+          {viewMode === "historical" ? (
+            <HistoricalBudgetTable
+              rows={accumulatedData?.rows ?? []}
+              years={historicalYears}
+              expandedProjects={expandedProjects}
+              expandedRubros={expandedRubros}
+              expandedYears={expandedHistoricalYears}
+              onToggleProject={toggleProject}
+              onToggleRubro={toggleRubro}
+              onToggleYear={toggleHistoricalYear}
+              isLoading={accumulatedLoading}
+              isError={accumulatedError}
+              onRetry={() => { void refetchAccumulated(); }}
+            />
+          ) : viewMode === "annual" ? (
             <AnnualBudgetTable
               rows={rows}
               months={annualMonths}
@@ -2011,7 +2068,6 @@ export const ErpPresupuestoPanel = () => {
               expandedProjects={expandedProjects}
               expandedRubros={expandedRubros}
               closedMonths={closedMonthKeys}
-              realMarginMonths={realMarginMonthKeys}
               activeMonth={activeCashMonth}
               accumulatedRows={accumulatedData?.rows ?? []}
               onToggleProject={toggleProject}
@@ -2022,20 +2078,9 @@ export const ErpPresupuestoPanel = () => {
               }}
             />
           ) : (
-          <table className="w-[952px] table-fixed border-collapse">
-            <colgroup>
-              <col className="w-[190px]" />
-              {months.map((month) => (
-                <Fragment key={`${month}-cols`}>
-                  <col className="w-[34px]" />
-                  <col className="w-[160px]" />
-                  <col className="w-[160px]" />
-                  <col className="w-[188px]" />
-                  <col className="w-[32px]" />
-                </Fragment>
-              ))}
-              <col className="w-[188px]" />
-            </colgroup>
+          <table id="monthly-budget-table" aria-describedby="monthly-panel-description" data-details="true" className={cn("w-full table-fixed border-collapse", styles.monthlyTable)}>
+            <caption id="monthly-panel-description" className="sr-only">Importes en millones de pesos. Real, presupuesto y variación. Márgenes: V sobre ventas y C sobre costo. Histórico: real y ajustado.</caption>
+            {monthlyColumns}
             <thead>
               <tr className="border-b border-border bg-muted/30">
                 <th
@@ -2088,10 +2133,7 @@ export const ErpPresupuestoPanel = () => {
                       className="border-b-2 border-l border-border/40 border-b-sky-300 bg-sky-100/70 px-1.5 py-2 text-center text-[11px] font-bold text-slate-900 dark:border-b-sky-700 dark:bg-sky-950/40 dark:text-slate-100"
                       title={`Resultado - ${formatMonthLabel(month)}`}
                     >
-                      <span className="block leading-none">Resultado</span>
-                      <span className="mt-px block text-[8px] font-medium leading-none text-slate-500 dark:text-slate-400">
-                        <span className="capitalize">{formatAnnualMonth(month)}</span> {month.slice(2, 4)}
-                      </span>
+                      Resultado
                     </th>
 
                     <th
@@ -2102,7 +2144,41 @@ export const ErpPresupuestoPanel = () => {
                   </Fragment>
                 ))}
                 <th scope="col" className="border-l-2 border-slate-200 bg-slate-50 px-1.5 py-1.5 text-center text-[9px] font-medium text-muted-foreground dark:border-slate-700 dark:bg-slate-900/40">
-                  Total histórico
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label="Ver total histórico consolidado de los proyectos filtrados"
+                        disabled={isLoading || accumulatedLoading || isError || accumulatedError || rows.length === 0}
+                      >
+                        Total histórico
+                        <ChevronDown className="size-3" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-72 space-y-3 p-4">
+                      <p className="text-sm font-medium">Histórico consolidado</p>
+                      <p className="text-xs text-muted-foreground">Proyectos incluidos en los filtros actuales</p>
+                      {([
+                        ["Real", monthlyHistoricalTotal.real],
+                        ["Ajustado", monthlyHistoricalTotal.adjusted],
+                      ] as const).map(([label, values]) => {
+                        const result = values.income - values.cost;
+                        return (
+                          <div key={label} className="space-y-1 border-t border-border pt-2">
+                            <div className="flex items-baseline justify-between gap-2 text-sm">
+                              <span className="text-muted-foreground">{label}</span>
+                              <span className={cn("font-medium tabular-nums", getNegativeOnlyColorClass(result))}>{formatAnnualMillions(result)}</span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Margen / ingreso {formatPercent(getProfitabilityPercent(result, values.income))}
+                              {" · "}costo {formatPercent(getProfitabilityPercent(result, values.cost))}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </PopoverContent>
+                  </Popover>
                 </th>
               </tr>
 
@@ -2218,193 +2294,145 @@ export const ErpPresupuestoPanel = () => {
                         }
                         compact={compactProject}
                       />
-                      {projectExpanded
-                        ? visibleRubros.map((rubro) => {
-                            const rubroKey = `${project.proyecto_id}-${rubro.rubro_id}`;
-                            const rubroExpanded = expandedRubros.has(rubroKey);
-                            return (
-                              <Fragment key={`rubro-group-${rubroKey}`}>
-                                <PresupuestoPanelRow
-                                  key={`rubro-${rubroKey}`}
-                                  id={`rubro-${rubroKey}`}
-                                  label={rubro.rubro_nombre}
-                                  level={1}
-                                  historical={getHistoricalTotals(historicalProject, rubro.rubro_id)}
-                                  months={months}
-                                  monthValues={rubro.months}
-                                  movimientoContext={{
-                                    proyecto_id: project.proyecto_id,
-                                    projectName: project.proyecto_nombre,
-                                    rubro_id: rubro.rubro_id,
-                                    label: `${project.proyecto_nombre} / ${rubro.rubro_nombre}`,
-                                  }}
-                                  onRealClick={setMovimientosRequest}
-                                  onExportBudget={setBudgetExportRequest}
-                                  onImportBudget={setBudgetImportRequest}
-                                  onCopyBudget={setBudgetCopyRequest}
-                                  onClearBudget={setBudgetClearRequest}
-                                  onBudgetIncome={setBudgetIncomeRequest}
-                                  incomeRealMode={incomeRealMode}
-                                  isContableIncomeSource={isHiddenRubro(rubro)}
-                                  expandable={rubro.cuentas.length > 0}
-                                  expanded={rubroExpanded}
-                                  onToggle={() => toggleRubro(rubroKey)}
-                                  onAddCuenta={
-                                    rubroExpanded && months[0]
-                                      ? () =>
-                                          openRubroBudgetForm(
-                                            project.proyecto_id,
-                                            rubro.rubro_id,
-                                            months[0],
-                                            `${project.proyecto_nombre} / ${rubro.rubro_nombre}`,
-                                          )
-                                      : undefined
-                                  }
-                                />
-                                {rubroExpanded
-                                  ? rubro.cuentas.map((cuenta) => (
-                                      <PresupuestoPanelRow
-                                        key={`cuenta-${rubroKey}-${cuenta.cuenta_id}`}
-                                        id={`cuenta-${rubroKey}-${cuenta.cuenta_id}`}
-                                        label={formatCuentaLabel(cuenta)}
-                                        onLabelClick={
-                                          months[0] &&
-                                          cuenta.months[months[0]]?.presupuesto_id
-                                            ? () =>
-                                                openPresupuestoEditForm(
-                                                  Number(
-                                                    cuenta.months[months[0]]
-                                                      .presupuesto_id,
-                                                  ),
-                                                  months[0],
-                                                  `${project.proyecto_nombre} / ${rubro.rubro_nombre} / ${formatCuentaLabel(cuenta)}`,
-                                                )
-                                            : undefined
-                                        }
-                                        level={2}
-                                        historical={getHistoricalTotals(historicalProject, rubro.rubro_id, cuenta.cuenta_id)}
-                                        months={months}
-                                        monthValues={cuenta.months}
-                                        movimientoContext={{
-                                          proyecto_id: project.proyecto_id,
-                                          projectName: project.proyecto_nombre,
-                                          rubro_id: rubro.rubro_id,
-                                          erp_cuenta_id: cuenta.cuenta_id,
-                                          label: `${project.proyecto_nombre} / ${rubro.rubro_nombre} / ${formatCuentaLabel(cuenta)}`,
-                                        }}
-                                        onRealClick={setMovimientosRequest}
-                                        onExportBudget={setBudgetExportRequest}
-                                        onImportBudget={setBudgetImportRequest}
-                                        onCopyBudget={setBudgetCopyRequest}
-                                        onClearBudget={setBudgetClearRequest}
-                                        onBudgetIncome={setBudgetIncomeRequest}
-                                        incomeRealMode={incomeRealMode}
-                                        isContableIncomeSource={isHiddenRubro(rubro)}
-                                        editable
-                                        filterContext={{
-                                          proyecto_id: project.proyecto_id,
-                                          erp_cuenta_id: cuenta.cuenta_id,
-                                        }}
-                                        onCellSave={handleCellSave}
-                                      />
-                                    ))
-                                  : null}
-                              </Fragment>
-                            );
-                          })
-                        : null}
+                      {projectExpanded && (
+                        <tr className={styles.projectDetailsRow}>
+                          <td colSpan={tableColSpan}>
+                            <div
+                              id={`project-${project.proyecto_id}`}
+                              className={styles.projectDetailsScroll}
+                              tabIndex={0}
+                              role="region"
+                              aria-label={`Rubros y cuentas de ${project.proyecto_nombre}`}
+                            >
+                              <table
+                                className={cn("w-full table-fixed border-collapse", styles.monthlyTable)}
+                                data-details="true"
+                                aria-label={`Detalle de ${project.proyecto_nombre}`}
+                              >
+                                {monthlyColumns}
+                                <tbody>
+                                  {visibleRubros.map((rubro) => {
+                                    const rubroKey = `${project.proyecto_id}-${rubro.rubro_id}`;
+                                    const rubroExpanded = expandedRubros.has(rubroKey);
+                                    return (
+                                      <Fragment key={`rubro-group-${rubroKey}`}>
+                                        <PresupuestoPanelRow
+                                          key={`rubro-${rubroKey}`}
+                                          id={`rubro-${rubroKey}`}
+                                          label={rubro.rubro_nombre}
+                                          level={1}
+                                          historical={getHistoricalTotals(historicalProject, rubro.rubro_id)}
+                                          months={months}
+                                          monthValues={rubro.months}
+                                          movimientoContext={{
+                                            proyecto_id: project.proyecto_id,
+                                            projectName: project.proyecto_nombre,
+                                            rubro_id: rubro.rubro_id,
+                                            label: `${project.proyecto_nombre} / ${rubro.rubro_nombre}`,
+                                          }}
+                                          onRealClick={setMovimientosRequest}
+                                          onExportBudget={setBudgetExportRequest}
+                                          onImportBudget={setBudgetImportRequest}
+                                          onCopyBudget={setBudgetCopyRequest}
+                                          onClearBudget={setBudgetClearRequest}
+                                          onBudgetIncome={setBudgetIncomeRequest}
+                                          incomeRealMode={incomeRealMode}
+                                          isContableIncomeSource={isHiddenRubro(rubro)}
+                                          expandable={rubro.cuentas.length > 0}
+                                          expanded={rubroExpanded}
+                                          onToggle={() => toggleRubro(rubroKey)}
+                                          onAddCuenta={
+                                            rubroExpanded && months[0]
+                                              ? () =>
+                                                  openRubroBudgetForm(
+                                                    project.proyecto_id,
+                                                    rubro.rubro_id,
+                                                    months[0],
+                                                    `${project.proyecto_nombre} / ${rubro.rubro_nombre}`,
+                                                  )
+                                              : undefined
+                                          }
+                                        />
+                                        {rubroExpanded
+                                          ? rubro.cuentas.map((cuenta) => (
+                                              <PresupuestoPanelRow
+                                                key={`cuenta-${rubroKey}-${cuenta.cuenta_id}`}
+                                                id={`cuenta-${rubroKey}-${cuenta.cuenta_id}`}
+                                                label={formatCuentaLabel(cuenta)}
+                                                onLabelClick={
+                                                  months[0] &&
+                                                  cuenta.months[months[0]]?.presupuesto_id
+                                                    ? () =>
+                                                        openPresupuestoEditForm(
+                                                          Number(
+                                                            cuenta.months[months[0]]
+                                                              .presupuesto_id,
+                                                          ),
+                                                          months[0],
+                                                          `${project.proyecto_nombre} / ${rubro.rubro_nombre} / ${formatCuentaLabel(cuenta)}`,
+                                                        )
+                                                    : undefined
+                                                }
+                                                level={2}
+                                                historical={getHistoricalTotals(historicalProject, rubro.rubro_id, cuenta.cuenta_id)}
+                                                months={months}
+                                                monthValues={cuenta.months}
+                                                movimientoContext={{
+                                                  proyecto_id: project.proyecto_id,
+                                                  projectName: project.proyecto_nombre,
+                                                  rubro_id: rubro.rubro_id,
+                                                  erp_cuenta_id: cuenta.cuenta_id,
+                                                  label: `${project.proyecto_nombre} / ${rubro.rubro_nombre} / ${formatCuentaLabel(cuenta)}`,
+                                                }}
+                                                onRealClick={setMovimientosRequest}
+                                                onExportBudget={setBudgetExportRequest}
+                                                onImportBudget={setBudgetImportRequest}
+                                                onCopyBudget={setBudgetCopyRequest}
+                                                onClearBudget={setBudgetClearRequest}
+                                                onBudgetIncome={setBudgetIncomeRequest}
+                                                incomeRealMode={incomeRealMode}
+                                                isContableIncomeSource={isHiddenRubro(rubro)}
+                                                editable
+                                                filterContext={{
+                                                  proyecto_id: project.proyecto_id,
+                                                  erp_cuenta_id: cuenta.cuenta_id,
+                                                }}
+                                                onCellSave={handleCellSave}
+                                              />
+                                            ))
+                                          : null}
+                                      </Fragment>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
                     </Fragment>
                   );
                 })
               )}
             </tbody>
-            {!isLoading && !accumulatedLoading && !isError && !accumulatedError && rows.length > 0 ? (
-              <tfoot>
-                <tr className="border-t-2 border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/60">
-                  <th className="sticky left-0 z-10 w-[190px] min-w-[190px] max-w-[190px] border-r border-border bg-muted/30 px-1.5 py-1.5 text-left text-[10px] font-semibold">
-                    Total
-                  </th>
-                  {months.map((month, monthIndex) => {
-                    const values = totalsByMonth[month] ?? getEmptyMonthValues();
-                    const resultado = Number(values.ingresos ?? 0) - Number(values.egresos ?? 0);
-                    const realIngresos = Number(values.real_ingresos ?? 0);
-                    const realEgresos = Number(values.real_egresos ?? 0);
-                    const realResultado = realIngresos - realEgresos;
-                    const variacionEgresos = getVariationPercent(
-                      realEgresos,
-                      Number(values.egresos ?? 0),
-                    );
-                    const variacionIngresos = getVariationPercent(
-                      realIngresos,
-                      Number(values.ingresos ?? 0),
-                    );
-                    const variacionResultado = getVariationPercent(realResultado, resultado);
-                    const rentabilidadReal = getProfitabilityPercent(realResultado, realIngresos);
-                    const rentabilidadPres = getProfitabilityPercent(
-                      resultado,
-                      Number(values.ingresos ?? 0),
-                    );
-                    const margenCostoReal = getProfitabilityPercent(
-                      realResultado,
-                      realEgresos,
-                    );
-                    const margenCostoPres = getProfitabilityPercent(
-                      resultado,
-                      Number(values.egresos ?? 0),
-                    );
-                    return (
-                      <Fragment key={`total-${month}`}>
-                        <td
-                          className={cn(
-                            "w-[34px] min-w-[34px] max-w-[34px] overflow-hidden whitespace-nowrap border-l border-border/40 px-1 py-1.5 text-center text-[9px] font-semibold tabular-nums text-muted-foreground",
-                            monthIndex > 0 && "border-l-2 border-l-slate-300",
-                          )}
-                          title={formatEmployees(values.empleados)}
-                        >
-                          {formatEmployees(values.empleados)}
-                        </td>
-                        <MonthlyComparisonCell
-                          real={realIngresos}
-                          budget={Number(values.ingresos ?? 0)}
-                          variation={variacionIngresos}
-                          title="Ingresos"
-                          total
-                        />
-                        <MonthlyComparisonCell
-                          real={realEgresos}
-                          budget={Number(values.egresos ?? 0)}
-                          variation={variacionEgresos}
-                          title="Egresos"
-                          total
-                        />
-                        <MonthlyComparisonCell
-                          real={realResultado}
-                          budget={resultado}
-                          variation={variacionResultado}
-                          title="Resultado"
-                          margins={{
-                            realIncome: rentabilidadReal,
-                            realCost: margenCostoReal,
-                            budgetIncome: rentabilidadPres,
-                            budgetCost: margenCostoPres,
-                          }}
-                          total
-                        />
-                        <td className="w-[32px] min-w-[32px] max-w-[32px] border-l border-r border-border/40 px-1 py-1.5" />
-                      </Fragment>
-                    );
-                  })}
-                  <HistoricalComparisonCell values={monthlyHistoricalTotal} total />
-                </tr>
-              </tfoot>
-            ) : null}
           </table>
           )}
         </div>
+        {viewMode === "historical" && <p id="historical-table-description" className={annualStyles.legend}>
+          Millones de pesos · Primera línea: real; segunda: ajustado por ICC. Saldo inicial + movimientos = acumulado.
+          {" "}Desplegá un año para ver sus meses y un proyecto para ver rubros y cuentas.
+        </p>}
+        {viewMode === "annual" && <p id="annual-table-description" className={annualStyles.legend}>
+          Proyección en millones de pesos: real hasta el período activo o en períodos cerrados; presupuesto en los restantes.
+          {" "}Segunda línea: margen sobre costo de la misma base. El margen anual se calcula sobre los egresos proyectados totales.
+          {" "}
+          Deslizá para recorrer los meses y desplegá los proyectos para ver rubros y cuentas.
+        </p>}
+        {viewMode === "monthly" && <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground sm:px-5">Desplegá un proyecto para ver sus rubros y cuentas. En pantallas pequeñas, deslizá la tabla para ver más columnas.</p>}
       </div>
 
       <MovimientosDialog
-        request={movimientosRequest}
+        request={filteredMovimientosRequest}
         data={movimientosData}
         isLoading={movimientosLoading}
         isError={movimientosError}
