@@ -1,4 +1,30 @@
-import type { RealProject } from "../../reales/model";
+import type { AnnualValues, RealProject } from "../../reales/model";
+
+export type HistoricalSeries = Pick<RealProject, "saldo_inicial" | "years" | "months" | "total">;
+
+export const sumHistoricalSeries = (items: HistoricalSeries[], years: number[]): HistoricalSeries => {
+  const empty = (): AnnualValues => ({ historico: 0, actual: 0 });
+  const result: HistoricalSeries = {
+    saldo_inicial: empty(),
+    years: Object.fromEntries(years.map((year) => [String(year), empty()])),
+    months: {},
+    total: empty(),
+  };
+  const add = (target: AnnualValues, source?: AnnualValues) => {
+    target.historico += Number(source?.historico ?? 0);
+    target.actual += Number(source?.actual ?? 0);
+  };
+  for (const item of items) {
+    add(result.saldo_inicial, item.saldo_inicial);
+    add(result.total, item.total);
+    for (const year of years) add(result.years[String(year)], item.years[String(year)]);
+    for (const [month, values] of Object.entries(item.months ?? {})) {
+      const target = result.months![month] ??= empty();
+      add(target, values);
+    }
+  }
+  return result;
+};
 
 export type HistoricalTotals = {
   real: { income: number; cost: number };

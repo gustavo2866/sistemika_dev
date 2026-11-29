@@ -1,0 +1,418 @@
+.panel {
+  color: var(--foreground);
+}
+
+.panel[data-view] {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.summary {
+  flex-shrink: 0;
+}
+
+.detailSection {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  max-height: 520px;
+  flex-direction: column;
+}
+
+.detailSection > p {
+  flex-shrink: 0;
+}
+
+.filters > div {
+  min-width: 0;
+}
+
+.filters {
+  flex: 0 1 392px;
+}
+
+.filters [data-slot="form-item"] {
+  gap: 4px;
+}
+
+.filters [data-slot="form-label"] {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.filters [data-slot="select-trigger"] {
+  height: 36px;
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.filters :global(.filter-field) {
+  flex: 0 1 auto;
+}
+
+.periodControls {
+  flex-basis: 460px;
+}
+
+.monthlyTable {
+  min-width: 780px;
+  font-size: 12px;
+}
+
+.monthlyScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: scroll;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted-foreground) var(--muted);
+  scroll-padding-top: 52px;
+}
+
+.monthlyTable .projectDetailsRow > td {
+  padding: 0;
+  background: var(--background);
+  box-shadow: none;
+}
+
+.projectDetailsScroll {
+  max-height: clamp(180px, 38dvh, 300px);
+  overflow-y: scroll;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted-foreground) var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.projectDetailsScroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.monthlyTable .projectDetailsScroll > table {
+  min-width: 0;
+}
+
+.monthlyScroll::-webkit-scrollbar,
+.projectDetailsScroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.monthlyScroll::-webkit-scrollbar-track,
+.projectDetailsScroll::-webkit-scrollbar-track {
+  background: var(--muted);
+}
+
+.monthlyScroll::-webkit-scrollbar-thumb,
+.projectDetailsScroll::-webkit-scrollbar-thumb {
+  background: var(--muted-foreground);
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+}
+
+.monthlyTable col:first-child {
+  width: 27%;
+}
+
+.monthlyTable col:nth-child(3),
+.monthlyTable col:nth-child(4),
+.monthlyTable col:nth-child(5) {
+  width: 23%;
+}
+
+.monthlyTable col:nth-child(6) {
+  width: 44px;
+}
+
+.monthlyTable th,
+.monthlyTable td {
+  min-width: 0;
+  max-width: none;
+  width: auto;
+  padding: 14px 16px;
+  border-left: 0;
+  border-right: 0;
+}
+
+/* Separate financial groups without boxing every individual value. */
+.monthlyTable tr > :is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(7)) {
+  border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+}
+
+.monthlyTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding-top: 14px;
+  padding-bottom: 14px;
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+.monthlyTable thead th:first-child {
+  z-index: 30;
+  background: var(--muted);
+}
+
+.monthlyTable thead tr > :is(:nth-child(3), :nth-child(4), :nth-child(5), :nth-child(7)) {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.monthlyTable thead tr > :nth-child(7) {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+/* A quiet emphasis on the monthly result keeps history in a supporting role. */
+.monthlyTable tr > :is(:nth-child(5), :nth-child(6)) {
+  background-image: linear-gradient(
+    color-mix(in oklab, var(--muted) 45%, transparent),
+    color-mix(in oklab, var(--muted) 45%, transparent)
+  );
+}
+
+.monthlyTable tr > :first-child {
+  text-align: left;
+  background: var(--background);
+  font-size: 13px;
+  box-shadow: 1px 0 0 var(--border);
+}
+
+.monthlyTable tr > :first-child button,
+.monthlyTable tr > :first-child span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.monthlyTable tr > :first-child button[aria-expanded] {
+  min-width: 28px;
+  min-height: 32px;
+}
+
+.monthlyTable tr > :nth-child(6) {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.monthlyTable tr > :nth-child(6) button {
+  width: 32px;
+  height: 36px;
+  opacity: 1;
+}
+
+.monthlyTable tbody td {
+  background: transparent;
+}
+
+.monthlyTable tbody tr:hover > :first-child {
+  background: var(--muted);
+}
+
+.monthlyTable [data-comparison-grid] {
+  grid-template-columns: 62px minmax(0, 1fr);
+  max-width: 160px;
+  margin-inline: auto;
+  grid-auto-rows: minmax(19px, auto);
+  gap: 1px 8px;
+  align-items: baseline;
+}
+
+.monthlyTable [data-comparison-grid] > span {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.monthlyTable [data-comparison-grid] > span:nth-child(odd) {
+  text-align: right;
+}
+
+.monthlyTable [data-comparison-grid] > span:nth-child(2) {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.monthlyTable [data-comparison-grid] > span:first-child {
+  color: var(--muted-foreground);
+}
+
+.monthlyTable [data-comparison-grid] > span button,
+.monthlyTable [data-comparison-grid] > span a,
+.monthlyTable [data-comparison-grid] > span > span {
+  line-height: inherit;
+}
+
+.monthlyTable [data-comparison-grid] > span:nth-last-child(1),
+.monthlyTable [data-comparison-grid] > span:nth-last-child(2) {
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+.monthlyTable[data-details="false"] col:nth-child(2),
+.monthlyTable[data-details="false"] col:last-child,
+.monthlyTable[data-details="false"] tr > :nth-child(2),
+.monthlyTable[data-details="false"] tr > :last-child {
+  display: none;
+}
+
+/* Preserve loading/error/empty messages, which span the entire table. */
+.monthlyTable[data-details="false"] tr > [colspan] {
+  display: table-cell;
+}
+
+.monthlyTable[data-details="false"] [data-margins="true"] > span:nth-child(3),
+.monthlyTable[data-details="false"] [data-margins="true"] > span:nth-child(4),
+.monthlyTable[data-details="false"] [data-margins="true"] > span:nth-child(7),
+.monthlyTable[data-details="false"] [data-margins="true"] > span:nth-child(8),
+.monthlyTable[data-details="false"] [data-margins="true"] > span:nth-child(11) {
+  display: none;
+}
+
+.monthlyTable[data-details="true"] {
+  min-width: 1260px;
+}
+
+.monthlyTable[data-details="true"] col:first-child {
+  width: auto;
+}
+
+.monthlyTable[data-details="true"] col:nth-child(2) {
+  width: 54px;
+}
+
+.monthlyTable[data-details="true"] col:nth-child(3),
+.monthlyTable[data-details="true"] col:nth-child(4) {
+  width: 17%;
+}
+
+.monthlyTable[data-details="true"] col:nth-child(5) {
+  width: 280px;
+}
+
+.monthlyTable[data-details="true"] col:last-child {
+  width: 260px;
+}
+
+.monthlyTable[data-details="true"] [data-margins="true"] {
+  grid-template-columns: 62px minmax(0, 1fr) 44px 44px;
+  max-width: 260px;
+  gap: 1px 4px;
+}
+
+.monthlyTable[data-details="true"] [data-margins="true"] > span > span {
+  font-size: 10px;
+}
+
+.monthlyTable[data-details="true"] tr > :nth-child(7) [data-comparison-grid] {
+  grid-template-columns: 48px minmax(0, 1fr) 40px 40px;
+  max-width: 228px;
+}
+
+.monthlyTable tr > :nth-child(7) [data-comparison-grid] > span:nth-child(2) {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* On short/mobile screens preserve enough room for the table and allow page scrolling. */
+@media (max-width: 639px), (max-height: 599px) {
+  .panel[data-view] {
+    flex: 0 0 auto;
+  }
+
+  .detailSection {
+    flex: 0 0 auto;
+    height: 320px;
+  }
+}
+
+/* Entity levels remain distinct from the project summary, including sticky labels. */
+.monthlyTable tr[data-level="0"][data-expanded="true"] > * {
+  background-color: var(--muted);
+}
+
+.monthlyTable tr[data-level="0"][data-expanded="true"] > :first-child {
+  box-shadow: 1px 0 var(--border);
+}
+
+.monthlyTable tr[data-level="1"] > * {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  background-color: color-mix(in oklab, var(--muted) 55%, var(--background));
+}
+
+.monthlyTable tr[data-level="1"] > :first-child {
+  padding-left: 32px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.monthlyTable tr[data-level="2"] > * {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  background-color: var(--background);
+}
+
+.monthlyTable tr[data-level="2"] > :first-child {
+  padding-left: 52px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.monthlyTable[data-details="false"] tr[data-level="2"] [data-comparison-grid] > span:nth-last-child(1),
+.monthlyTable[data-details="false"] tr[data-level="2"] [data-comparison-grid] > span:nth-last-child(2) {
+  display: none;
+}
+
+/* Result cells contain hidden margin slots; their variation uses slots 9 and 10. */
+.monthlyTable[data-details="false"] tr[data-level="2"] [data-margins="true"] > span:nth-child(9) {
+  display: none;
+}
+
+.monthlyTable tr[data-level="1"] [data-comparison-grid],
+.monthlyTable tr[data-level="2"] [data-comparison-grid] {
+  grid-auto-rows: minmax(16px, auto);
+  row-gap: 0;
+}
+
+.monthlyTable tr[data-level="1"] [data-comparison-grid] > span:nth-child(2) {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.monthlyTable tr[data-level="2"] [data-comparison-grid] > span:nth-child(2) {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.monthlyTable tr[data-level="1"] > :first-child button[aria-expanded],
+.monthlyTable tr[data-level="2"] > :first-child button[aria-expanded] {
+  min-height: 28px;
+}
+
+@media (max-width: 639px) {
+  .filters {
+    flex-basis: 100%;
+  }
+
+  .filters > div,
+  .filters :global(.filter-field) {
+    flex: 1 1 100%;
+  }
+
+  .filters :global(.filter-field) > div {
+    width: 100%;
+  }
+
+  .periodControls {
+    gap: 12px 8px;
+  }
+}

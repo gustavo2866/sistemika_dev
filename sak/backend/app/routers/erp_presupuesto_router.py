@@ -318,6 +318,7 @@ def _build_panel_movimientos_stmt(
     concepto: Literal["egreso", "ingreso", "resultado"],
     rubro_id: int | None = None,
     erp_cuenta_id: int | None = None,
+    incluir_trabajos_terceros: bool = True,
 ):
     rubro_nombre_expr = func.lower(func.coalesce(ErpRubro.nombre, ""))
 
@@ -361,6 +362,9 @@ def _build_panel_movimientos_stmt(
 
     if rubro_id is not None:
         stmt = stmt.where(ErpRubro.id == rubro_id)
+
+    if not incluir_trabajos_terceros:
+        stmt = stmt.where(~ErpCuenta.proyectos_concepto.has(nombre="mo_terceros"))
 
     if erp_cuenta_id is not None:
         stmt = stmt.where(ErpCuenta.id == erp_cuenta_id)
@@ -445,6 +449,9 @@ def get_erp_presupuesto_panel(
         True,
         description=f"Incluye la cuenta {HONORARIOS_PROYECTO_CUENTA} en el panel",
     ),
+    incluir_trabajos_terceros: bool = Query(
+        True, description="Incluye las cuentas del concepto mo_terceros",
+    ),
     session: Session = Depends(get_session),
 ):
     """Devuelve una vista agregada para el panel de presupuestos ERP."""
@@ -503,6 +510,8 @@ def get_erp_presupuesto_panel(
         stmt = stmt.where(Proyecto.id == proyecto_id)
     if estado and estado != "all":
         stmt = stmt.where(Proyecto.estado == estado)
+    if not incluir_trabajos_terceros:
+        stmt = stmt.where(~ErpCuenta.proyectos_concepto.has(nombre="mo_terceros"))
     rows = session.exec(stmt).all()
 
     months: list[str] = []
@@ -615,6 +624,7 @@ def get_erp_presupuesto_panel(
         "fecha_hasta": fecha_hasta.isoformat(),
         "estado": estado,
         "incluir_honorarios": incluir_honorarios,
+        "incluir_trabajos_terceros": incluir_trabajos_terceros,
         "months": months,
         "rows": list(projects.values()),
     }
@@ -1230,6 +1240,7 @@ def get_erp_presupuesto_panel_movimientos(
     ),
     rubro_id: int | None = Query(None, description="Filtro opcional por rubro"),
     erp_cuenta_id: int | None = Query(None, description="Filtro opcional por cuenta"),
+    incluir_trabajos_terceros: bool = Query(True),
     session: Session = Depends(get_session),
 ):
     """Devuelve los movimientos de libro diario que componen un importe real del panel."""
@@ -1246,6 +1257,7 @@ def get_erp_presupuesto_panel_movimientos(
             concepto,
             rubro_id,
             erp_cuenta_id,
+            incluir_trabajos_terceros=incluir_trabajos_terceros,
         )
     ).all()
     total_debe = sum((row.debe or Decimal("0")) for row in rows)
@@ -1283,6 +1295,7 @@ def export_erp_presupuesto_panel_movimientos(
     ),
     rubro_id: int | None = Query(None, description="Filtro opcional por rubro"),
     erp_cuenta_id: int | None = Query(None, description="Filtro opcional por cuenta"),
+    incluir_trabajos_terceros: bool = Query(True),
     session: Session = Depends(get_session),
 ):
     """Exporta a Excel los movimientos reales del panel."""
@@ -1299,6 +1312,7 @@ def export_erp_presupuesto_panel_movimientos(
             concepto,
             rubro_id,
             erp_cuenta_id,
+            incluir_trabajos_terceros=incluir_trabajos_terceros,
         )
     ).all()
     total_debe = sum((row.debe or Decimal("0")) for row in rows)
