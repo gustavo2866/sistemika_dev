@@ -29,6 +29,14 @@ Instrucciones para agentes automatizados que trabajen en este repo.
 - No correr todo `backend/tests` ni archivos grandes completos salvo que el cambio toque persistencia, modelos compartidos, migraciones, resolucion de contexto, orquestador, o contratos usados por varios procesos.
 - Si una suite completa falla por problemas ajenos al cambio, reportar el bloqueo y conservar la verificacion focalizada que si corresponda.
 
+## Archivos de datos
+- Los archivos historicos de Cash y nomina se encuentran en `backend/data/cash/`.
+- Las exportaciones operativas del ERP se guardan localmente en `backend/data/erp/`; los CSV completos estan excluidos de Git.
+- `backend/data/erp/ejemplo_diario_operativo.csv` es una muestra ficticia de formato, no un archivo para cargar en ambientes reales.
+- Formato observado del diario operativo: Windows-1252, separador `;`, fechas `dd/mm/aaaa`, importes con coma decimal y signos originales. El archivo no incluye empresa: debe identificarse por separado.
+- Conservar el orden de las 22 columnas y la columna final vacia. Hay dos encabezados `descrip`; no usar un diccionario por nombre que pierda una de esas columnas.
+- Esta convencion documenta los archivos de entrada; el importador local aun no esta implementado.
+
 ## Componentes UI
 - Priorizar componentes reutilizables de `frontend/src/components`.
 - Si aplica, usar componentes del kit `shadcn admin`.

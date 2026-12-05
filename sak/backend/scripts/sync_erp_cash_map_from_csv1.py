@@ -28,7 +28,7 @@ from app.models.erp.cash_cuenta import ErpCashCuenta  # noqa: E402
 from app.models.erp.cash_map import ErpCashMap  # noqa: E402
 
 
-SOURCE_CSV = BACKEND_ROOT / "data" / "erp_cash_map_1.csv"
+SOURCE_CSV = BACKEND_ROOT / "data" / "cash" / "erp_cash_map_1.csv"
 
 
 @dataclass(frozen=True)

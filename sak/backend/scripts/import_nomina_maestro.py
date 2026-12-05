@@ -1,4 +1,4 @@
-"""Importa datos desde backend/data/nomina_maestro.xlsx y actualiza nominas existentes.
+"""Importa datos desde backend/data/cash/nomina_maestro.xlsx y actualiza nominas existentes.
 
 El archivo maestro no trae DNI, por lo que el match principal se hace por
 `nro_legajo`. Si el legajo no existe en la tabla `nominas`, se informa como
@@ -30,7 +30,7 @@ from app.models.nomina_catalogos import NominaCategoria, NominaTarea  # noqa: E4
 from app.models.proyecto import Proyecto  # noqa: E402
 
 
-EXCEL_PATH = ROOT / "data" / "nomina_maestro.xlsx"
+EXCEL_PATH = ROOT / "data" / "cash" / "nomina_maestro.xlsx"
 
 
 @dataclass(frozen=True)

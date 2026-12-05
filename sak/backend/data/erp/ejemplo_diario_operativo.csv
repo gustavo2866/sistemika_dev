@@ -1,0 +1,3 @@
+Fecasi;tipo_asiento;nro_asiento;Nro_renglon;referencia;descrip_movs;nro_cta;desc_pdc;subs_descrip;tipo_subcta;nro_subcuenta;descrip;tipo_comp;sucursal;nrocomp;descrip;descrip_asis;feccar;nombre;debe;haber;ccosto;
+01/01/2026;40;1;1;;Movimiento ficticio;1;Cuenta ficticia A;;;;;;;;;Asiento ficticio;2026/01/01 12:00:00;;100,50;0;;
+01/01/2026;40;1;2;;Movimiento ficticio;2;Cuenta ficticia B;;;;;;;;;Asiento ficticio;2026/01/01 12:00:00;;0;-100,50;;

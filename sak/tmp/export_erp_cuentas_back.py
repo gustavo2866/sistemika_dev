@@ -12,7 +12,7 @@ import psycopg
 
 ROOT = Path(r"d:/gpalmieri/proyectos/sistemika_dev/sak")
 ENV_PATH = ROOT / "backend" / ".env"
-OUTPUT_PATH = ROOT / "backend" / "data" / "erp_cuentas_back.xlsx"
+OUTPUT_PATH = ROOT / "backend" / "data" / "cash" / "erp_cuentas_back.xlsx"
 
 
 def get_db_url() -> str:
