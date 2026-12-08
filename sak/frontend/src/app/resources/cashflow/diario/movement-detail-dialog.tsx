@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { FileSpreadsheet, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { apiUrl } from "@/lib/dataProvider";
+import { apiUrl, extractErrorMessage } from "@/lib/dataProvider";
+import { movementDetailUrl } from "./movement-detail-request";
 import { cn } from "@/lib/utils";
 import { CashSubcuentaEditDialog, type CashSubcuentaTarget } from "../subctas/edit-dialog";
 
@@ -191,33 +192,11 @@ const exportDetailToXls = (target: CashMovementDetailTarget, detail: PanelDetail
 
 const fetchPanelDetail = async (target: CashMovementDetailTarget): Promise<PanelDetailResponse> => {
   const token = localStorage.getItem("auth_token");
-  const params = new URLSearchParams({ periodo: target.month });
-  if (target.groupKey) params.set("group_key", target.groupKey);
-  if (
-    (target.scope === "account" || target.scope === "ledger")
-    && Object.prototype.hasOwnProperty.call(target, "cuentaCashId")
-  ) {
-    params.set("cuenta_cash_id", target.cuentaCashId == null ? "null" : String(target.cuentaCashId));
-  }
-  if (target.cuentaCodigo != null) params.set("cuenta_codigo", String(target.cuentaCodigo));
-  if (target.importeMode) params.set("importe_mode", target.importeMode);
-  if (target.source === "mayor" || target.source === "resultados") {
-    if (target.dimensions) params.set("dimensiones", JSON.stringify(target.dimensions));
-    params.set("columna", target.side ?? "debe");
-    if (target.source === "resultados") params.set("modo", target.comparePrevious ? "variacion" : "mes");
-    if (target.source === "resultados" && target.accumulated) params.set("acumulado", "true");
-    else if (target.balanceMode) params.set("modo", target.balanceMode);
-    for (const account of target.accountCodes ?? []) params.append("cuentas", String(account));
-    for (const company of target.companyIds ?? []) params.append("empresas", String(company));
-  }
-
-  const endpoint = target.source === "resultados" ? "/erp/libro-mayor/panel-resultados/detail"
-    : target.source === "mayor" ? "/erp/libro-mayor/panel-contable/detail" : "/erp/cash/panel/detail";
-  const response = await fetch(`${apiUrl}${endpoint}?${params}`, {
+  const response = await fetch(`${apiUrl}${movementDetailUrl(target)}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || "No se pudo cargar el detalle contable");
+  if (!response.ok) throw new Error(extractErrorMessage({ body: payload }, "No se pudo cargar el detalle contable"));
   return payload as PanelDetailResponse;
 };
 
