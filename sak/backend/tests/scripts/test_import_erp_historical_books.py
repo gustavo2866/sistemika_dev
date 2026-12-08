@@ -116,3 +116,29 @@ def test_replaces_only_history_and_keeps_other_periods(connections):
     with pytest.raises(ValueError, match="otro período"):
         service.copy_historical_books(source, destination, progress=lambda _: None)
     assert destination.execute("SELECT periodo_anio FROM erp_libro_diario").fetchone() == (2026,)
+
+
+def test_selected_companies_preserve_other_companies_and_other_years(connections):
+    source, destination = connections
+    for book in service.BOOKS:
+        for company in (1, 2, 3, 4, 5):
+            seed(source, book, company, company=company)
+    source.commit()
+    service.copy_historical_books(source, destination, progress=lambda _: None)
+    for book in service.BOOKS:
+        destination.execute(sql.SQL("UPDATE {} SET centro_costo='LOCAL' WHERE empresa_id IN (3,4)")
+                            .format(sql.Identifier('erp_libro_' + book)))
+        seed(source, book, 60, year=2026, company=1)
+        source.execute(sql.SQL("DELETE FROM {} WHERE empresa_id=2").format(sql.Identifier('libro_' + book)))
+        seed(source, book, 11, company=1)
+    source.commit()
+    destination.commit()
+    result = service.copy_historical_books(source, destination, company_ids=[1, 2, 5], progress=lambda _: None)
+    assert result['empresas'] == [1, 2, 5]
+    for book in service.BOOKS:
+        rows = destination.execute(sql.SQL("SELECT source_id,empresa_id,centro_costo FROM {} ORDER BY source_id")
+                                   .format(sql.Identifier('erp_libro_' + book))).fetchall()
+        assert rows == [(1, 1, None), (3, 3, 'LOCAL'), (4, 4, 'LOCAL'), (5, 5, None), (11, 1, None)]
+        assert result['libros'][book]['destino'] == 3
+        assert result['libros'][book]['eliminados'] == 1
+        assert result['libros'][book]['diferencias'] == 0

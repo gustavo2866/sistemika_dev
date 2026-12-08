@@ -472,10 +472,18 @@ def test_cash_failure_rolls_back_close_and_retries_only_cash(configured, monkeyp
     from app.services import erp_cash_rebuild_service as cash
     s = configured
     original = cash.reconcile_cash
-    monkeypatch.setattr(cash, 'reconcile_cash', lambda *args: {'consistente':False})
+    reconciliation = {'consistente': False, 'controles': 20, 'diferencias': 1, 'detalle': [
+        {'control': 'continuidad_saldos', 'empresa_id': 1, 'periodo': '2026-11',
+         'cuenta_codigo': 1, 'actual': '0', 'esperado': '100', 'diferencia': '-100'}]}
+    monkeypatch.setattr(cash, 'reconcile_cash', lambda *args: reconciliation)
     run = start(s, receive(s), close=True)
     assert run.estado == 'ERROR' and 'conciliación' in run.error
     assert run.resultado['tiempos']['cash'][0]['estado'] == 'ERROR'
+    failed_log = run.resultado['validaciones'][-1]
+    assert failed_log['etapa'] == 'cash' and failed_log['estado'] == 'ERROR'
+    assert failed_log['detalle']['diferencias'] == reconciliation['diferencias']
+    assert failed_log['detalle']['detalle'][0] == {**reconciliation['detalle'][0], 'cuenta_descripcion': 'Banco'}
+    assert '1 diferencia' in run.error
     initial_timings = run.resultado['tiempos']['libros:1']
     assert not s.exec(select(ErpCashDiario)).all()
     assert s.exec(select(ErpCashPeriodo).where(ErpCashPeriodo.fecha_periodo==date(2026,11,1))).one().estado=='EN_CIERRE'
@@ -487,6 +495,9 @@ def test_cash_failure_rolls_back_close_and_retries_only_cash(configured, monkeyp
     timings = s.get(ErpSincronizacion,run.id).resultado['tiempos']
     assert timings['libros:1'] == initial_timings
     assert [attempt['estado'] for attempt in timings['cash']] == ['ERROR', 'COMPLETA']
+    logs = s.get(ErpSincronizacion, run.id).resultado['validaciones']
+    assert failed_log in logs
+    assert logs[-1]['etapa'] == 'cash' and logs[-1]['estado'] == 'CORRECTO'
     assert {r.id for r in s.exec(select(ErpLibroDiario))}==ids
 
 
@@ -579,6 +590,14 @@ def test_http_upload_stores_original_compressed_csv_and_reports_job_without_bina
         assert scheduled==[response.json()['id']]
         assert client.get('/erp/sincronizaciones/ultima').json()['estado']=='EJECUTANDO'
         assert 'worker_token' not in response.json()
+        assert response.json()['servidor_ahora'].endswith('+00:00')
+        history = client.get('/erp/sincronizaciones/historial')
+        assert history.status_code == 200
+        assert history.json()[0]['id'] == response.json()['id']
+        assert 'resultado' not in history.json()[0]
+        detail = client.get(f"/erp/sincronizaciones/{response.json()['id']}").json()
+        assert detail['resultado']['validaciones'][0]['etapa'] == 'validar'
+        assert client.get('/erp/sincronizaciones/historial?limit=0').status_code == 422
 
 
 def test_http_pending_upload_and_pending_only_execution_do_not_require_daily_or_rate(configured, monkeypatch):

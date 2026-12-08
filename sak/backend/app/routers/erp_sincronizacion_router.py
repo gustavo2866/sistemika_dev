@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
@@ -123,6 +123,15 @@ def get_scope(payload: StartSync, session: Session = Depends(get_session), user:
                 'incluye_siguiente_si_movimientos': payload.tipo == 'COMPLETA'}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@erp_sincronizacion_router.get('/historial')
+def sync_history(limit: int = Query(default=50, ge=1, le=100), session: Session = Depends(get_session)):
+    runs = session.exec(select(ErpSincronizacion).where(ErpSincronizacion.deleted_at.is_(None))
+                        .order_by(ErpSincronizacion.id.desc()).limit(limit)).all()
+    return [{key: value for key, value in sync_info(run).items()
+             if key in ('id', 'estado', 'created_at', 'periodo_desde', 'periodo_hasta')}
+            for run in runs]
 
 
 @erp_sincronizacion_router.get('/{run_id}')

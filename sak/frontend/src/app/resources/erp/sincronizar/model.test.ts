@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getSyncStages, syncElapsedTime, type SyncRun } from "./model";
+import { getSyncStages, observeSyncRun, syncElapsedTime, type SyncRun } from "./model";
 
 const months = ["2026-01", "2026-02"];
 const books = Object.fromEntries(["preparar", "libros:1", "libros:2", "libros:5", "clasificar", "libros-completos", "icc"].map((key) => [key, {}]));
@@ -23,6 +23,25 @@ test("el timer usa tiempos persistidos y se detiene al finalizar o fallar", () =
 
 test("sin ejecutar las cuatro etapas quedan pendientes", () => {
   assert.deepEqual(states(null), ["pending", "pending", "pending", "pending"]);
+});
+
+test("el timer sigue el servidor aunque el reloj del navegador este atrasado", () => {
+  const value = run("lectura");
+  value.servidor_ahora = "2026-12-08T18:00:20Z";
+  value.resultado.tiempos = { lectura: [{ inicio: "2026-12-08T18:00:00", estado: "EJECUTANDO" }] };
+  const clientNow = Date.parse("2026-12-08T15:00:00Z");
+  const observed = observeSyncRun(value, clientNow);
+  assert.equal(syncElapsedTime(observed, clientNow), "00:00:20");
+  assert.equal(syncElapsedTime(observed, clientNow + 5000), "00:00:25");
+  value.estado = "ERROR";
+  value.resultado.tiempos.lectura[0].fin = "2026-12-08T18:00:28";
+  assert.equal(syncElapsedTime(observeSyncRun(value, clientNow), clientNow + 60000), "00:00:28");
+});
+
+test("el timer pendiente usa la creacion antes de la primera etapa", () => {
+  const value = { ...run("preparar", {}, "PENDIENTE"), created_at: "2026-12-08T18:00:00Z",
+    servidor_ahora: "2026-12-08T18:00:03Z" };
+  assert.equal(syncElapsedTime(observeSyncRun(value, 1000), 3000), "00:00:05");
 });
 
 test("la lectura de GCP pertenece a Libros y conserva su error visible", () => {

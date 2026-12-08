@@ -17,7 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { apiUrl } from "@/lib/dataProvider";
-import { REQUIRED_COMPANIES, getSyncStages, newAccountNumbers, stepLabel, syncElapsedTime, type ReceivedFiles, type SyncRun, type SyncStageState, type SyncType } from "./model";
+import { REQUIRED_COMPANIES, getSyncStages, newAccountNumbers, observeSyncRun, stepLabel, syncElapsedTime, syncTimestamp, type ReceivedFiles, type SyncRun, type SyncStageState, type SyncType } from "./model";
+import { SyncValidationLog } from "./validation-log";
 
 const headers = (json = false) => ({ ...(json ? { "Content-Type": "application/json" } : {}),
   Authorization: `Bearer ${localStorage.getItem("auth_token") ?? ""}` });
@@ -31,7 +32,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new SyncRequestError(typeof result?.detail === "string" ? result.detail : "No se pudo completar la operación", response.status);
-  return result as T;
+  return (result?.resultado && result?.estado ? observeSyncRun(result as SyncRun) : result) as T;
 }
 
 const stageStateLabel: Record<SyncStageState, string> = {
@@ -142,8 +143,8 @@ export const ErpSincronizarPage = () => {
   }, [job]);
   const lastExecution = activeJobId !== null ? job?.anterior ?? previousJob : job;
   const lastStarts = Object.values(lastExecution?.resultado.tiempos ?? {}).flat()
-    .map((attempt) => Date.parse(attempt.inicio)).filter(Number.isFinite);
-  const lastStartedAt = lastStarts.length ? Math.min(...lastStarts) : Date.parse(lastExecution?.created_at ?? "");
+    .map((attempt) => syncTimestamp(attempt.inicio)).filter(Number.isFinite);
+  const lastStartedAt = lastStarts.length ? Math.min(...lastStarts) : syncTimestamp(lastExecution?.created_at);
   const lastExecutionDate = Number.isFinite(lastStartedAt) ? new Intl.DateTimeFormat("es-AR", {
     timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", year: "numeric",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
@@ -425,6 +426,7 @@ export const ErpSincronizarPage = () => {
         </div>
         </CollapsibleSection>
         {trackedJob?.error && <Alert variant="destructive"><AlertTitle>El proceso se detuvo</AlertTitle><AlertDescription>{trackedJob.error}</AlertDescription></Alert>}
+        <SyncValidationLog run={trackedJob} load={request} companyName={companyName} />
         {createdAccountNumbers.length > 0 && pendingAccountCount > 0 && <Alert><AlertTitle>Cuentas nuevas pendientes de clasificación</AlertTitle>
           <AlertDescription>Esta actualización dio de alta cuentas desde el CSV. Quedan {pendingAccountCount} pendientes de completar rubro, subrubro, análisis y los demás datos que no contiene el archivo, según corresponda.
             <Button size="sm" variant="outline" className="mt-2 w-fit" asChild>

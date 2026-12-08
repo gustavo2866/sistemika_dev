@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--empresas", type=int, nargs="+", help="Limitar la copia y sustitución a estas empresas.")
     args = parser.parse_args()
     if not args.env_file.is_file():
         parser.error("El archivo de entorno no existe")
@@ -28,7 +29,7 @@ def main():
 
     with psycopg.connect(**get_source_connection_kwargs(), connect_timeout=20) as source:
         with psycopg.connect(get_dest_url(), connect_timeout=20) as destination:
-            result = copy_historical_books(source, destination)
+            result = copy_historical_books(source, destination, company_ids=args.empresas)
     args.report.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(result, ensure_ascii=True), flush=True)
 

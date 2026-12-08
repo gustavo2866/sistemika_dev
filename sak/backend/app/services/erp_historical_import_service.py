@@ -31,15 +31,21 @@ def _columns(fields, alias=None):
     )
 
 
-def copy_historical_books(source, destination, *, progress: Callable[[str], None] = print):
+def copy_historical_books(source, destination, *, company_ids=None, progress: Callable[[str], None] = print):
     """Reemplaza ambos libros históricos en UNA transacción de destino.
 
     Las conexiones deben llegar sin una transacción activa. El origen siempre es
     de solo lectura. No modifica maestros, períodos Cash, presupuestos ni 2026+.
     """
+    companies = None if company_ids is None else sorted(set(company_ids))
+    if companies is not None and (not companies or any(type(value) is not int or value <= 0 for value in companies)):
+        raise ValueError("Seleccionar empresas válidas")
     if source.info.transaction_status or destination.info.transaction_status:
         raise ValueError("La carga necesita conexiones sin una transacción activa")
-    result = {"anios": list(YEARS), "libros": {}}
+    params = (companies,) if companies is not None else ()
+    source_filter = sql.SQL("AND empresa_id = ANY(%s)") if companies is not None else sql.SQL("")
+    destination_filter = sql.SQL("AND t.empresa_id = ANY(%s)") if companies is not None else sql.SQL("")
+    result = {"anios": list(YEARS), "empresas": companies, "libros": {}}
     with source.transaction(), destination.transaction():
         source.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         destination.execute("SET LOCAL lock_timeout = '15s'")
@@ -60,13 +66,13 @@ def copy_historical_books(source, destination, *, progress: Callable[[str], None
                 for field in fields
             )
             query = sql.SQL(
-                "SELECT {} FROM {} WHERE periodo_anio IN (2024, 2025) {} ORDER BY id"
+                "SELECT {} FROM {} WHERE periodo_anio IN (2024, 2025) {} {} ORDER BY id"
             ).format(selection, sql.Identifier(SOURCE_SCHEMA, f"libro_{book}"),
-                     sql.SQL("AND nivel = 'subcuenta'" if book == "mayor" else ""))
+                     sql.SQL("AND nivel = 'subcuenta'" if book == "mayor" else ""), source_filter)
             read = 0
             with source.cursor(name=f"historical_{book}") as cursor:
                 cursor.itersize = 5000
-                cursor.execute(query)
+                cursor.execute(query, params)
                 with destination.cursor() as dest_cursor, dest_cursor.copy(
                     sql.SQL("COPY {} ({}) FROM STDIN").format(stage, _columns(fields))
                 ) as copy:
@@ -85,7 +91,7 @@ def copy_historical_books(source, destination, *, progress: Callable[[str], None
             # Un ID de origen no puede sobrescribir un período ajeno al histórico.
             collision = destination.execute(sql.SQL(
                 "SELECT t.source_id FROM {} t JOIN {} s USING (source_id) "
-                "WHERE t.periodo_anio NOT IN (2024, 2025) LIMIT 1"
+                "WHERE t.periodo_anio NOT IN (2024, 2025) OR t.empresa_id IS DISTINCT FROM s.empresa_id LIMIT 1"
             ).format(table, stage)).fetchone()
             if collision:
                 raise ValueError(f"{book}: source_id {collision[0]} pertenece a otro período local")
@@ -103,9 +109,9 @@ def copy_historical_books(source, destination, *, progress: Callable[[str], None
                     destination.execute("SELECT setval(%s::regclass, %s)", (sequence, maximum))
 
             removed = destination.execute(sql.SQL(
-                "DELETE FROM {} t WHERE t.periodo_anio IN (2024, 2025) "
+                "DELETE FROM {} t WHERE t.periodo_anio IN (2024, 2025) {} "
                 "AND NOT EXISTS (SELECT 1 FROM {} s WHERE s.source_id = t.source_id)"
-            ).format(table, stage)).rowcount
+            ).format(table, destination_filter, stage), params).rowcount
             updates = sql.SQL(", ").join(
                 sql.SQL("{} = EXCLUDED.{}").format(sql.Identifier(field), sql.Identifier(field))
                 for field in fields if field != "source_id"
@@ -120,8 +126,8 @@ def copy_historical_books(source, destination, *, progress: Callable[[str], None
                      _columns(fields, "t"), _columns(fields, "excluded"))).rowcount
 
             count = destination.execute(sql.SQL(
-                "SELECT COUNT(*) FROM {} WHERE periodo_anio IN (2024, 2025)"
-            ).format(table)).fetchone()[0]
+                "SELECT COUNT(*) FROM {} t WHERE periodo_anio IN (2024, 2025) {}"
+            ).format(table, destination_filter), params).fetchone()[0]
             differences = destination.execute(sql.SQL(
                 "SELECT COUNT(*) FROM {} s LEFT JOIN {} t USING (source_id) "
                 "WHERE t.source_id IS NULL OR ROW({}) IS DISTINCT FROM ROW({})"

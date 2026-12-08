@@ -35,6 +35,15 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def record_validation(run, stage, state, message, detail=None):
+    entry = {'fecha': current_utc_time().isoformat(), 'etapa': stage,
+             'estado': state, 'mensaje': message}
+    if detail is not None:
+        entry['detalle'] = detail
+    run.resultado = {**run.resultado,
+        'validaciones': [*run.resultado.get('validaciones', []), entry]}
+
+
 def store_files(session, user_id, company, daily_name=None, daily=None, update_pending=False, pending_name=None, pending=None):
     if company not in EMPRESAS:
         raise ValueError('Solo se admiten las empresas 1, 2 y 5')
@@ -229,6 +238,7 @@ def create_sync(session, *, start, file_ids, dollar_rate, close_period, user_id,
         configuracion={'fuente': 'GCS', 'tipo': tipo, 'archivos': list(EMPRESAS),
                        'entregas': {str(f['empresa_id']): f for f in files}, 'cotizacion_dolar': str(dollar_rate),
                        'cerrar_periodo': close_period}, resultado={'pasos': {}, 'hijas': {}})
+    record_validation(run, 'validar', 'CORRECTO', 'Configuración, archivos y aperturas locales validados')
     session.add(run)
     try:
         session.flush()
@@ -252,6 +262,7 @@ def sync_info(run):
     return {'id': run.id, 'estado': run.estado, 'etapa': run.etapa, 'fuente': run.configuracion.get('fuente'),
         'tipo': run.configuracion.get('tipo', 'COMPLETA'),
         'created_at': normalize_datetime(run.created_at).isoformat(),
+        'servidor_ahora': current_utc_time().isoformat(),
         'periodo_desde': run.periodo_desde.isoformat()[:7], 'periodo_hasta': run.periodo_hasta.isoformat()[:7],
         'resultado': run.resultado, 'error': run.error, 'reintentable': bool(expired or run.estado in ('ERROR', 'PENDIENTE'))}
 
@@ -315,6 +326,7 @@ def execute_sync(engine, run_id, token):
     parsed = {}
     active_stage = None
     stage_started = None
+    cash_validation = None
 
     def begin_stage(run, key):
         nonlocal active_stage, stage_started
@@ -370,6 +382,7 @@ def execute_sync(engine, run_id, token):
                 run = _owned(session, run_id, token)
                 run.resultado = {**run.resultado, 'pasos': {**run.resultado['pasos'], key: jsonable_encoder(result)}}
                 finish_stage(run, 'COMPLETA')
+                record_validation(run, key, 'CORRECTO', 'Etapa completada sin errores')
                 session.add(run)
                 session.commit()
             active_stage = None
@@ -524,11 +537,23 @@ def execute_sync(engine, run_id, token):
                     session.add(p)
             result = rebuild_cash(session, f'{start:%Y-%m}', actuals_to=f'{end:%Y-%m}',
                                   close_period=config['cerrar_periodo'], auto_commit=False)
+            cash_validation = jsonable_encoder(result.get('conciliacion', {}))
+            if cash_validation.get('detalle'):
+                from app.models.erp.cuenta import ErpCuenta
+                numbers = {item['cuenta_codigo'] for item in cash_validation['detalle'] if item.get('cuenta_codigo') is not None}
+                names = dict(session.exec(select(ErpCuenta.nro_cuenta, ErpCuenta.descripcion)
+                             .where(ErpCuenta.nro_cuenta.in_(numbers))).all()) if numbers else {}
+                cash_validation['detalle'] = [{**item, **({'cuenta_descripcion': names.get(item['cuenta_codigo'])}
+                    if item.get('cuenta_codigo') is not None else {})} for item in cash_validation['detalle']]
             if result.get('conciliacion', {}).get('consistente') is False:
-                raise ValueError('La conciliación Cash encontró diferencias; revisar antes de completar o cerrar')
+                count = cash_validation.get('diferencias', 0)
+                noun = 'diferencia' if count == 1 else 'diferencias'
+                raise ValueError(f'La conciliación Cash encontró {count} {noun}. '
+                                 'Consultá empresa, período, cuenta e importes en el registro de validaciones.')
             run = _owned(session, run_id, token)
             run.resultado = {**run.resultado, 'pasos': {**run.resultado['pasos'], 'cash': jsonable_encoder(result)}}
             finish_stage(run, 'COMPLETA')
+            record_validation(run, 'cash', 'CORRECTO', 'Cash reconstruido y conciliado', cash_validation)
             run.estado, run.etapa = 'COMPLETA', 'completa'
             session.add(run)
             session.commit()
@@ -538,6 +563,7 @@ def execute_sync(engine, run_id, token):
             if run.worker_token == token:
                 finish_stage(run, 'ERROR')
                 run.estado, run.error = 'ERROR', str(exc)
+                record_validation(run, active_stage or run.etapa, 'ERROR', str(exc), cash_validation)
                 session.add(run)
                 session.commit()
     finally:

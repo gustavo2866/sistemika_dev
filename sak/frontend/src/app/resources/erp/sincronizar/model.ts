@@ -2,6 +2,11 @@
 
 export const REQUIRED_COMPANIES = [1, 2, 5] as const;
 export type SyncType = "COMPLETA" | "PENDIENTES";
+export type SyncValidation = { fecha: string; etapa: string; estado: string; mensaje: string;
+  detalle?: { controles?: number; diferencias?: number; detalle?: { control: string; empresa_id: number;
+    periodo: string; actual: string; esperado: string; diferencia: string;
+    cuenta_codigo?: number; cuenta_descripcion?: string | null; fecha?: string; tipo_asiento?: string; nro_asiento?: string;
+    source_ids?: number[]; libro_diario_ids?: number[] }[] } };
 export type ReceivedFiles = { id: number; empresa_id: number; nombre_diario: string | null;
   actualizar_pendientes: boolean; nombre_pendientes: string | null; ubicacion: string;
   diario?: { actualizado_en: string | null } | null; pendientes?: { actualizado_en: string | null } | null };
@@ -9,18 +14,30 @@ export type SyncRun = { id: number; estado: "PENDIENTE" | "EJECUTANDO" | "ERROR"
   etapa: string; periodo_desde: string; periodo_hasta: string; error: string | null; reintentable: boolean;
   fuente?: string;
   created_at?: string;
+  servidor_ahora?: string;
+  recibido_en?: number;
   anterior?: SyncRun | null;
   tipo?: SyncType;
-  resultado: { pasos: Record<string, unknown>; hijas: Record<string, number>;
+  resultado: { pasos: Record<string, unknown>; hijas: Record<string, number>; validaciones?: SyncValidation[];
     tiempos?: Record<string, { inicio: string; fin?: string; estado: string }[]> } };
+
+export const syncTimestamp = (value: string | undefined): number => value
+  ? Date.parse(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(value) ? value : `${value}Z`) : NaN;
+
+export const observeSyncRun = (run: SyncRun, receivedAt = Date.now()): SyncRun => ({ ...run,
+  recibido_en: receivedAt, anterior: run.anterior ? observeSyncRun(run.anterior, receivedAt) : run.anterior });
 
 export const syncElapsedTime = (run: SyncRun | null, now: number): string => {
   const attempts = Object.values(run?.resultado.tiempos ?? {}).flat();
-  const starts = attempts.map((attempt) => Date.parse(attempt.inicio)).filter(Number.isFinite);
-  const ends = attempts.map((attempt) => Date.parse(attempt.fin ?? "")).filter(Number.isFinite);
+  const starts = attempts.map((attempt) => syncTimestamp(attempt.inicio)).filter(Number.isFinite);
+  const ends = attempts.map((attempt) => syncTimestamp(attempt.fin)).filter(Number.isFinite);
   const running = run?.estado === "PENDIENTE" || run?.estado === "EJECUTANDO";
-  const end = running ? now : ends.length ? Math.max(...ends) : 0;
-  const seconds = starts.length ? Math.max(0, Math.floor((end - Math.min(...starts)) / 1000)) : 0;
+  const serverTime = syncTimestamp(run?.servidor_ahora);
+  const liveTime = Number.isFinite(serverTime) && run?.recibido_en != null
+    ? serverTime + Math.max(0, now - run.recibido_en) : now;
+  const end = running ? liveTime : ends.length ? Math.max(...ends) : 0;
+  const start = starts.length ? Math.min(...starts) : syncTimestamp(run?.created_at);
+  const seconds = Number.isFinite(start) ? Math.max(0, Math.floor((end - start) / 1000)) : 0;
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((part) => String(part).padStart(2, "0")).join(":");
 };

@@ -346,6 +346,10 @@ Además del cambio de origen y el orden Actualización ERP → consumidores loca
 4. **Referencias Cash:** FK locales explícitas y `source_id` únicamente como ID ERP opcional, con la transición descrita.
 5. **Ejecución y seguimiento:** coordinación backend con avance, resultados y errores persistidos, consulta y reanudación sin depender de mantener abierta la pantalla.
 
+El timer usa `servidor_ahora` de la respuesta y el tiempo transcurrido desde su recepción, evitando que un desfase del reloj del navegador lo deje en cero. Los tiempos UTC antiguos sin zona horaria también se interpretan como UTC y antes de la primera etapa se utiliza `created_at`.
+
+El **Registro de validaciones** de la pantalla consulta `resultado.validaciones` de la ejecución: configuración aceptada, etapas completadas y errores con fecha y contexto. En un fallo de conciliación se conserva su detalle en una transacción posterior al rollback de Cash, sin confirmar reales ni cierres rechazados. Cada diferencia informa control, empresa, período, cuenta ERP o asiento, calculado, esperado y diferencia. Los reintentos agregan entradas sin borrar errores previos. Se conservan hasta los primeros 100 detalles devueltos por la conciliación, indicando el total si es mayor. El usuario puede descargar el registro JSON y consultar las últimas 50 ejecuciones desde `GET /erp/sincronizaciones/historial`; `GET /erp/sincronizaciones/{id}` entrega el registro completo. Los registros de ejecuciones anteriores a esta mejora pueden contener solo el mensaje general original. No requiere tablas ni migraciones nuevas.
+
 Los contratos HTTP, la migración y la integración están implementados. La reapertura de un período es explícita y confirmada; elimina sus reales y lo deja ABIERTO y sin procesar. El procesamiento de los meses posteriores al vigente y siguiente, y los rangos libres, continúan pendientes de definición.
 
 Referencias: [Actualización ERP](actualizacion_erp.md), [ejecución verificada 2026](ejecucion_actualizacion_erp_2026.md), [períodos Cash](cash_periodos.md), [proyecciones Cash](cash_proyecciones.md), [maestro local de cuentas](importacion_local_erp_paso_1_maestros_cuentas.md).

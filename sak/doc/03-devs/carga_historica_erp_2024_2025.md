@@ -23,6 +23,12 @@ python -u scripts/import_erp_historical_books.py --env-file .env --report tmp/hi
 
 Es una ejecución directa: no requiere una vista previa ni aprobación de un plan. La selección histórica está fija en 2024 y 2025 para no extender accidentalmente la carga a otros años.
 
+Para limitar tanto la lectura como el reemplazo y los controles a determinadas empresas, usar `--empresas 1 2 5`. Sin ese parámetro mantiene el alcance original de todas las empresas. Las filas locales de otras empresas quedan intactas; una colisión de `source_id` con otra empresa también bloquea la carga.
+
+```powershell
+python -u scripts/import_erp_historical_books.py --env-file .env.production.local --empresas 1 2 5 --report tmp/historicos_produccion_2024_2025_empresas_125.json
+```
+
 El origen se lee en una transacción de solo lectura con una instantánea consistente para ambos libros. Primero se copian sus filas a tablas temporales del destino. Después se sustituye el contenido histórico local en una única transacción para Diario y Mayor. Se bloquean escrituras concurrentes en los dos libros durante esa transacción, manteniendo disponibles las lecturas.
 
 Los controles son técnicos: restricciones de la base, IDs de origen, inserción de valores sin truncamientos y coincidencia exacta de todos los campos copiados. No se rechaza un saldo por una regla contable. Si un ID del histórico colisiona con un registro local de otro año, se detiene sin modificar ese otro año.
