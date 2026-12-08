@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentType } from "react";
+import { ChevronDown } from "lucide-react";
 import { Link, Navigate, useLocation } from "react-router";
 import { ResourceContextProvider } from "ra-core";
 
@@ -16,6 +17,8 @@ import {
   type SetupView,
 } from "@/components/forms/form_order";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ERP_SETUP_ITEMS, getErpSetupItem } from "./erpSetupRegistry";
 
 
@@ -43,24 +46,50 @@ const routeState = (pathname: string) => {
   };
 };
 
+const RUBROS_ERP_MENU = [
+  { key: "rubros-contables", label: "Rubro" },
+  { key: "subrubros-contables", label: "Subrubro" },
+  { key: "analisis-contables", label: "Análisis" },
+];
+const rubrosErpKeys = new Set(RUBROS_ERP_MENU.map((item) => item.key));
+const navItemClass = (active: boolean) => cn(
+  "relative inline-flex h-8 shrink-0 items-center rounded-lg px-3.5 text-[13px] font-medium transition-all",
+  active ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
+    : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
+);
+
 const ErpSetupNav = ({ currentKey }: { currentKey?: string | null }) => (
   <nav aria-label="Secciones de setup ERP" className="w-full max-w-full">
     <div className="flex w-full min-w-0 flex-wrap items-center gap-1 rounded-xl border border-border/70 bg-muted/20 p-1.5">
-      {ERP_SETUP_ITEMS.map((item) => (
+      {["empresas", "cuentas"].map((key) => getErpSetupItem(key)).filter((item): item is SetupItem => Boolean(item)).map((item) => (
         <Link
           key={item.key}
           to={itemPath(item)}
           aria-current={item.key === currentKey ? "page" : undefined}
-          className={cn(
-            "relative inline-flex h-8 shrink-0 items-center rounded-lg px-3.5 text-[13px] font-medium transition-all",
-            item.key === currentKey
-              ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
-              : "text-muted-foreground hover:bg-background/70 hover:text-foreground",
-          )}
+          className={navItemClass(item.key === currentKey)}
         >
           {item.label}
         </Link>
       ))}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className={navItemClass(rubrosErpKeys.has(currentKey ?? ""))}
+            aria-current={rubrosErpKeys.has(currentKey ?? "") ? "page" : undefined}>
+            Rubros ERP <ChevronDown className="ml-1.5 size-3.5 opacity-70" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-40">
+          {RUBROS_ERP_MENU.map((entry) => {
+            const item = getErpSetupItem(entry.key);
+            return item ? <DropdownMenuItem key={entry.key} asChild
+              className={cn("py-2 text-sm", currentKey === entry.key && "bg-accent font-medium text-accent-foreground")}>
+              <Link to={itemPath(item)} aria-current={currentKey === entry.key ? "page" : undefined}>{entry.label}</Link>
+            </DropdownMenuItem> : null;
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Link to={`${setupBasePath}/rubros`} aria-current={currentKey === "rubros" ? "page" : undefined}
+        className={navItemClass(currentKey === "rubros")}>Macro Rubro</Link>
     </div>
   </nav>
 );

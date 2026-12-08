@@ -33,6 +33,11 @@ yarn-error.log*
 .DS_Store
 
 # Project specific
+# Exportaciones operativas completas: conservar locales; versionar solo muestras.
+/backend/data/erp/*.[cC][sS][vV]
+!/backend/data/erp/ejemplo_diario_operativo.csv
+/backend/data/erp/actualizaciones/
+/backend/data/erp/sincronizacion/
 uploads/
 temp/
 .pytest_cache/

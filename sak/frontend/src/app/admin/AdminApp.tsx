@@ -69,6 +69,9 @@ import {
   ErpCuentaEdit,
   ErpCuentaShow,
 } from "@/app/resources/erp/cuentas";
+import { ErpRubroContableList, ErpRubroContableCreate, ErpRubroContableEdit } from "@/app/resources/erp/rubros-contables";
+import { ErpSubrubroContableList, ErpSubrubroContableCreate, ErpSubrubroContableEdit } from "@/app/resources/erp/subrubros-contables";
+import { ErpAnalisisContableList, ErpAnalisisContableCreate, ErpAnalisisContableEdit } from "@/app/resources/erp/analisis-contables";
 import {
   ErpIndiceList,
   ErpIndiceCreate,
@@ -80,6 +83,7 @@ import {
   ErpLibroMayorEdit,
 } from "@/app/resources/erp/libro-mayor";
 import { ErpLibroDiarioList } from "@/app/resources/erp/libro-diario";
+import { ErpLibroMayorPanel } from "@/app/resources/erp/libro-mayor/panel";
 import { ErpSincronizarPage } from "@/app/resources/erp/sincronizar";
 import { ErpRealesPanel } from "@/app/resources/erp/reales";
 import {
@@ -88,6 +92,7 @@ import {
   ErpCuentaTipoEdit,
 } from "@/app/resources/erp/cuenta-tipos";
 import { ErpSetupPage } from "@/app/resources/erp/erp-setup/ErpSetupPage";
+import { ErpAdminPage } from "@/app/resources/erp/erp-admin/ErpAdminPage";
 import {
   ErpCashCuentaList,
   ErpCashCuentaCreate,
@@ -463,6 +468,7 @@ import { InmobiliariaSetupPage } from "@/app/resources/inmobiliaria/inmobiliaria
 import { PropiedadesConfigPage } from "@/app/resources/inmobiliaria/propiedades-config/PropiedadesConfigPage";
 import { PowerBiReportPage } from "@/app/resources/administracion/powerbi-report/page";
 import { CashFlowSetupPage } from "@/app/resources/cashflow";
+import { CashFlowAdminPage } from "@/app/resources/cashflow/cashflow-admin/CashFlowAdminPage";
 
 declare const window: Window | undefined;
 
@@ -753,7 +759,7 @@ const AdminApp = () => {
         show={ErpRubroShow}
         recordRepresentation="nombre"
         icon={GitBranch}
-        options={{ label: "Rubros ERP" }}
+        options={{ label: "Macro Rubro" }}
       />
       <Resource
         name="erp/cuentas"
@@ -765,6 +771,12 @@ const AdminApp = () => {
         icon={FileText}
         options={{ label: "Cuentas ERP" }}
       />
+      <Resource name="erp/rubros-contables" list={ErpRubroContableList} create={ErpRubroContableCreate}
+        edit={ErpRubroContableEdit} recordRepresentation="nombre" options={{ label: "Rubros contables" }} />
+      <Resource name="erp/subrubros-contables" list={ErpSubrubroContableList} create={ErpSubrubroContableCreate}
+        edit={ErpSubrubroContableEdit} recordRepresentation="nombre" options={{ label: "Subrubros contables" }} />
+      <Resource name="erp/analisis-contables" list={ErpAnalisisContableList} create={ErpAnalisisContableCreate}
+        edit={ErpAnalisisContableEdit} recordRepresentation="nombre" options={{ label: "Análisis contables" }} />
       <Resource
         name="erp/cuenta-tipos"
         list={ErpCuentaTipoList}
@@ -1290,7 +1302,12 @@ const AdminApp = () => {
         <Route path="/po/setup/*" element={<PoSetupPage />} />
         <Route path="/constructora/setup/*" element={<ConstructoraSetupPage />} />
         <Route path="/cashflow/setup/*" element={<CashFlowSetupPage />} />
+        <Route path="/cashflow/admin/*" element={<CashFlowAdminPage />} />
         <Route path="/erp/setup/*" element={<ErpSetupPage />} />
+        <Route path="/erp/admin/*" element={<ErpAdminPage />} />
+        <Route path="/erp/libro-mayor/panel" element={<ErpLibroMayorPanel key="mayor" />} />
+        <Route path="/erp/estado-patrimonial" element={<ErpLibroMayorPanel key="patrimonial" variant="patrimonial" />} />
+        <Route path="/erp/estado-resultados" element={<ErpLibroMayorPanel key="resultados" variant="resultados" />} />
         <Route path="/erp/cash/panel" element={<ErpCashPanel />} />
         <Route path="/erp/cash/diario/panel" element={<Navigate to="/erp/cash/panel" replace />} />
         <Route path="/erp/presupuestos/panel" element={<ErpPresupuestoPanel />} />

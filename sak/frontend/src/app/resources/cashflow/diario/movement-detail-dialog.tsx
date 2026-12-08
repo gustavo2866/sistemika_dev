@@ -31,8 +31,18 @@ type PanelDetailResponse = {
   movement_count: number;
   movements: DetailMovement[];
   total: number;
+  saldo_inicial?: number;
 };
 export type CashMovementDetailTarget = {
+  source?: "mayor" | "resultados";
+  comparePrevious?: boolean;
+  accumulated?: boolean;
+  accountCodes?: number[];
+  companyIds?: number[];
+  dimensions?: { tipo_subcuenta: string | null; nro_subcuenta: string | null; centro_costo: string | null };
+  side?: "debe" | "haber" | "neto";
+  balanceMode?: "movimientos" | "saldo";
+  expectedAmount?: number;
   month: string;
   title: string;
   scope: "total" | "group" | "account" | "ledger";
@@ -47,6 +57,13 @@ const DETAIL_SCOPE_LABELS: Record<CashMovementDetailTarget["scope"], string> = {
   account: "Cuenta financiera",
   ledger: "Cuenta contable",
 };
+const mayorScopeLabel = (target: CashMovementDetailTarget) => target.source === "resultados"
+  ? target.accumulated
+    ? target.comparePrevious ? "Acumulado anual menos acumulado anterior · signos invertidos" : "Resultado acumulado desde enero · signos invertidos"
+    : target.comparePrevious ? "Resultado del mes menos resultado anterior · signos invertidos" : "Resultado mensual · signos invertidos"
+  : target.balanceMode === "saldo"
+  ? "Saldo anterior + imputaciones netas del mes"
+  : `Libro Diario · ${target.side === "neto" ? "Neto del mes" : target.side === "haber" ? "Haber" : "Debe"}`;
 const periodToDate = (period: string) => {
   const [year, month] = period.split("-").map(Number);
   return new Date(year, month - 1, 1);
@@ -96,7 +113,12 @@ const downloadXls = (xml: string, fileName: string) => {
 };
 
 const exportDetailToXls = (target: CashMovementDetailTarget, detail: PanelDetailResponse) => {
-  const scopeLabel = DETAIL_SCOPE_LABELS[target.scope];
+  const includeCash = target.source !== "mayor" && target.source !== "resultados";
+  const scopeLabel = includeCash ? DETAIL_SCOPE_LABELS[target.scope] : mayorScopeLabel(target);
+  const openingRow = !includeCash && detail.saldo_inicial != null ? `<Row>
+    <Cell ss:StyleID="TotalLabel" ss:MergeAcross="7"><Data ss:Type="String">Saldo anterior</Data></Cell>
+    <Cell ss:StyleID="Amount"><Data ss:Type="Number">${detail.saldo_inicial}</Data></Cell>
+  </Row>` : "";
   const rows = detail.movements.map((movement) => {
     const asiento = [movement.tipo_asiento, movement.nro_asiento, movement.nro_renglon]
       .filter(Boolean)
@@ -115,7 +137,7 @@ const exportDetailToXls = (target: CashMovementDetailTarget, detail: PanelDetail
         <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.debe}</Data></Cell>
         <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.haber}</Data></Cell>
         <Cell ss:StyleID="Amount"><Data ss:Type="Number">${movement.importe}</Data></Cell>
-        <Cell><Data ss:Type="String">${escapeXml(movement.cuenta_cash_nombre || "Sin cuenta Cash")}</Data></Cell>
+        ${includeCash ? `<Cell><Data ss:Type="String">${escapeXml(movement.cuenta_cash_nombre || "Sin cuenta Cash")}</Data></Cell>` : ""}
       </Row>`;
   }).join("");
 
@@ -138,9 +160,9 @@ const exportDetailToXls = (target: CashMovementDetailTarget, detail: PanelDetail
  <Worksheet ss:Name="Movimientos">
   <Table>
    <Column ss:Width="75"/><Column ss:Width="45"/><Column ss:Width="120"/><Column ss:Width="65"/><Column ss:Width="100"/><Column ss:Width="280"/><Column ss:Width="90"/><Column ss:Width="90"/><Column ss:Width="90"/>
-   <Column ss:Width="180"/>
-   <Row ss:Height="24"><Cell ss:StyleID="Title" ss:MergeAcross="9"><Data ss:Type="String">${escapeXml(target.title)}</Data></Cell></Row>
-   <Row><Cell ss:StyleID="Meta" ss:MergeAcross="9"><Data ss:Type="String">Período: ${escapeXml(target.month)} · Nivel: ${escapeXml(scopeLabel)} · Movimientos: ${detail.movement_count}</Data></Cell></Row>
+   ${includeCash ? '<Column ss:Width="180"/>' : ""}
+   <Row ss:Height="24"><Cell ss:StyleID="Title" ss:MergeAcross="${includeCash ? 9 : 8}"><Data ss:Type="String">${escapeXml(target.title)}</Data></Cell></Row>
+   <Row><Cell ss:StyleID="Meta" ss:MergeAcross="${includeCash ? 9 : 8}"><Data ss:Type="String">Período: ${escapeXml(target.month)} · Nivel: ${escapeXml(scopeLabel)} · Movimientos: ${detail.movement_count}</Data></Cell></Row>
    <Row ss:Height="8"/>
    <Row ss:Height="22">
     <Cell ss:StyleID="Header"><Data ss:Type="String">Fecha</Data></Cell>
@@ -152,19 +174,19 @@ const exportDetailToXls = (target: CashMovementDetailTarget, detail: PanelDetail
     <Cell ss:StyleID="Header"><Data ss:Type="String">Debe</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">Haber</Data></Cell>
     <Cell ss:StyleID="Header"><Data ss:Type="String">Importe</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Cuenta Cash</Data></Cell>
-   </Row>${rows}
+    ${includeCash ? '<Cell ss:StyleID="Header"><Data ss:Type="String">Cuenta Cash</Data></Cell>' : ""}
+   </Row>${openingRow}${rows}
    <Row>
     <Cell ss:StyleID="TotalLabel" ss:MergeAcross="7"><Data ss:Type="String">Total</Data></Cell>
     <Cell ss:StyleID="TotalAmount"><Data ss:Type="Number">${detail.total}</Data></Cell>
-    <Cell ss:StyleID="TotalLabel"/>
+    ${includeCash ? '<Cell ss:StyleID="TotalLabel"/>' : ""}
    </Row>
   </Table>
   <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>4</SplitHorizontal><TopRowBottomPane>4</TopRowBottomPane><ActivePane>2</ActivePane><ProtectObjects>False</ProtectObjects><ProtectScenarios>False</ProtectScenarios></WorksheetOptions>
  </Worksheet>
 </Workbook>`;
 
-  downloadXls(xml, `cash_${target.month}_${safeFileName(target.title) || "detalle"}.xls`);
+  downloadXls(xml, `${target.source === "resultados" ? "resultados" : includeCash ? "cash" : "mayor"}_${target.month}_${safeFileName(target.title) || "detalle"}.xls`);
 };
 
 const fetchPanelDetail = async (target: CashMovementDetailTarget): Promise<PanelDetailResponse> => {
@@ -179,8 +201,19 @@ const fetchPanelDetail = async (target: CashMovementDetailTarget): Promise<Panel
   }
   if (target.cuentaCodigo != null) params.set("cuenta_codigo", String(target.cuentaCodigo));
   if (target.importeMode) params.set("importe_mode", target.importeMode);
+  if (target.source === "mayor" || target.source === "resultados") {
+    if (target.dimensions) params.set("dimensiones", JSON.stringify(target.dimensions));
+    params.set("columna", target.side ?? "debe");
+    if (target.source === "resultados") params.set("modo", target.comparePrevious ? "variacion" : "mes");
+    if (target.source === "resultados" && target.accumulated) params.set("acumulado", "true");
+    else if (target.balanceMode) params.set("modo", target.balanceMode);
+    for (const account of target.accountCodes ?? []) params.append("cuentas", String(account));
+    for (const company of target.companyIds ?? []) params.append("empresas", String(company));
+  }
 
-  const response = await fetch(`${apiUrl}/erp/cash/panel/detail?${params}`, {
+  const endpoint = target.source === "resultados" ? "/erp/libro-mayor/panel-resultados/detail"
+    : target.source === "mayor" ? "/erp/libro-mayor/panel-contable/detail" : "/erp/cash/panel/detail";
+  const response = await fetch(`${apiUrl}${endpoint}?${params}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });
   const payload = await response.json().catch(() => ({}));
@@ -201,7 +234,9 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
     queryFn: () => fetchPanelDetail(detailTarget!),
     enabled: detailTarget !== null,
   });
-  const detailScopeLabel = detailTarget ? DETAIL_SCOPE_LABELS[detailTarget.scope] : "";
+  const detailScopeLabel = detailTarget?.source === "mayor" || detailTarget?.source === "resultados" ? mayorScopeLabel(detailTarget)
+    : detailTarget ? DETAIL_SCOPE_LABELS[detailTarget.scope] : "";
+  const isMayor = detailTarget?.source === "mayor" || detailTarget?.source === "resultados";
 
   return (
     <>
@@ -221,6 +256,9 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
               {detailTarget ? formatPeriodLabel(detailTarget.month) : ""}
               {detailScopeLabel ? ` · ${detailScopeLabel}` : ""}
               {detailQuery.data ? ` · ${detailQuery.data.movement_count} movimientos` : ""}
+              {isMayor && detailQuery.data && detailTarget?.expectedAmount != null
+                && Math.abs(detailQuery.data.total - detailTarget.expectedAmount) > 0.005
+                && <span className="block normal-case text-destructive">{detailTarget.balanceMode === "saldo" ? "Apertura e imputaciones suman" : "El Diario suma"} {formatExactAmount(detailQuery.data.total)}; el panel muestra {formatExactAmount(detailTarget.expectedAmount)}.</span>}
             </DialogDescription>
           </DialogHeader>
           <Button
@@ -228,7 +266,7 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
             variant="outline"
             size="sm"
             className="absolute right-12 top-3 h-8 text-xs"
-            disabled={!detailTarget || !detailQuery.data?.movements.length || detailQuery.isFetching}
+            disabled={!detailTarget || !detailQuery.data || (!detailQuery.data.movements.length && detailQuery.data.saldo_inicial == null) || detailQuery.isFetching}
             onClick={() => {
               if (detailTarget && detailQuery.data) exportDetailToXls(detailTarget, detailQuery.data);
             }}
@@ -245,7 +283,7 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
               <div className="flex h-full min-h-40 items-center justify-center p-4 text-sm text-destructive">
                 {detailQuery.error instanceof Error ? detailQuery.error.message : "No se pudo cargar el detalle"}
               </div>
-            ) : !detailQuery.data?.movements.length ? (
+            ) : !detailQuery.data || (!detailQuery.data.movements.length && detailQuery.data.saldo_inicial == null) ? (
               <div className="flex h-full min-h-40 items-center justify-center text-sm text-muted-foreground">
                 No hay movimientos para este importe.
               </div>
@@ -262,14 +300,20 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
                     <th className="border-b px-2 py-2 text-right">Debe</th>
                     <th className="border-b px-2 py-2 text-right">Haber</th>
                     <th className="border-b px-2 py-2 text-right">Importe</th>
-                    <th className="border-b px-2 py-2 text-left">Cuenta Cash</th>
+                    {!isMayor && <th className="border-b px-2 py-2 text-left">Cuenta Cash</th>}
                   </tr>
                 </thead>
                 <tbody>
+                  {isMayor && detailQuery.data.saldo_inicial != null && <tr className="border-b bg-muted/40 font-medium">
+                    <td colSpan={8} className="px-2 py-2 text-right">Saldo anterior</td>
+                    <td className={cn("px-2 py-2 text-right tabular-nums", detailQuery.data.saldo_inicial < 0 && "text-rose-700")}>
+                      {formatExactAmount(detailQuery.data.saldo_inicial)}
+                    </td>
+                  </tr>}
                   {detailQuery.data.movements.map((movement) => {
                     const tipo = String(movement.tipo_subcuenta ?? "").trim();
                     const numero = String(movement.nro_subcuenta ?? "").trim();
-                    const editable = /^\d+$/.test(tipo) && /^\d+$/.test(numero)
+                    const editable = !isMayor && /^\d+$/.test(tipo) && /^\d+$/.test(numero)
                       && Number.isSafeInteger(Number(tipo)) && Number.isSafeInteger(Number(numero));
                     const subcuentaLabel = [tipo, numero].filter(Boolean).join(" / ") || "-";
                     return (
@@ -298,20 +342,20 @@ export const CashMovementDetailDialog = ({ target: detailTarget, onClose }: Cash
                       <td className={cn("px-2 py-1.5 text-right font-medium tabular-nums", movement.importe < 0 && "text-rose-700")}>
                         {formatExactAmount(movement.importe)}
                       </td>
-                      <td className="max-w-[200px] truncate px-2 py-1.5" title={movement.cuenta_cash_nombre || "Sin cuenta Cash"}>
+                      {!isMayor && <td className="max-w-[200px] truncate px-2 py-1.5" title={movement.cuenta_cash_nombre || "Sin cuenta Cash"}>
                         {movement.cuenta_cash_nombre || "Sin cuenta Cash"}
-                      </td>
+                      </td>}
                     </tr>
                     );
                   })}
                 </tbody>
                 <tfoot className="sticky bottom-0 border-t-2 bg-background font-semibold">
                   <tr>
-                    <td colSpan={8} className="px-2 py-2 text-right">Total</td>
+                    <td colSpan={8} className="px-2 py-2 text-right">{detailTarget?.balanceMode === "saldo" ? "Saldo final" : "Total"}</td>
                     <td className={cn("px-2 py-2 text-right tabular-nums", detailQuery.data.total < 0 && "text-rose-700")}>
                       {formatExactAmount(detailQuery.data.total)}
                     </td>
-                    <td />
+                    {!isMayor && <td />}
                   </tr>
                 </tfoot>
               </table>

@@ -14,7 +14,7 @@ import psycopg
 
 ROOT = Path(r"d:/gpalmieri/proyectos/sistemika_dev/sak")
 ENV_PATH = ROOT / "backend" / ".env"
-SOURCE_PATH = ROOT / "backend" / "data" / "erp_presupuesto_01.xls.xlsx"
+SOURCE_PATH = ROOT / "backend" / "data" / "cash" / "erp_presupuesto_01.xls.xlsx"
 
 EXCLUDED_PROJECT_NAMES = {"catamarca y corrientes"}
 PROJECT_NAME_MAP = {

@@ -67,7 +67,6 @@ const COMPRAS_RESOURCES = ["po-dashboard", "po-orders-approval", "po-orders", "p
 const CASHFLOW_RESOURCES = [
   "erp/cash/diario",
   "erp/cash/pendientes-input",
-  "erp/empresas",
   "erp/cash/cuentas",
   "erp/cash/subctas",
   "erp/cash/proyectado",
@@ -75,15 +74,21 @@ const CASHFLOW_RESOURCES = [
 ] as const;
 const ERP_RESOURCES = [
   "erp-sincronizar",
+] as const;
+const ERP_ADMIN_RESOURCES = [
+  "erp/indices",
   "erp/libro-diario",
   "erp/libro-mayor",
   "erp/cash/periodos",
-  "erp/indices",
 ] as const;
 const ERP_SETUP_RESOURCES = [
+  "erp/empresas",
   "erp/rubros",
   "erp/cuentas",
   "erp/cuenta-tipos",
+  "erp/rubros-contables",
+  "erp/subrubros-contables",
+  "erp/analisis-contables",
 ] as const;
 const OPERATIONS_RESOURCES = ["solicitudes"] as const;
 const INMOBILIARIA_RESOURCES = [
@@ -268,6 +273,7 @@ export function AppSidebar() {
         ...cashFlowResources,
         ...erpResources,
         ...ERP_SETUP_RESOURCES,
+        ...ERP_ADMIN_RESOURCES,
         ...operationsResources,
         ...inmobiliariaResources,
         ...adminResources,
@@ -547,19 +553,12 @@ export function AppSidebar() {
                     icon={LayoutGrid}
                     onClick={handleItemClick}
                   />
-                  {cashFlowResources
-                    .filter(
-                      (name) =>
-                        name === "erp/cash/diario" ||
-                        name === "erp/cash/pendientes-input",
-                    )
-                    .map((name) => (
-                      <ResourceSubMenuItem
-                        key={name}
-                        name={name}
-                        onClick={handleItemClick}
-                      />
-                    ))}
+                  <SidebarCustomMenuItem
+                    label="Admin"
+                    to="/cashflow/admin"
+                    icon={ListChecks}
+                    onClick={handleItemClick}
+                  />
                   <SidebarCustomMenuItem
                     label="Setup"
                     to="/cashflow/setup"
@@ -582,6 +581,15 @@ export function AppSidebar() {
                       onClick={handleItemClick}
                     />
                   ))}
+                  <SidebarCustomMenuItem label="Panel Mayor" to="/erp/libro-mayor/panel" icon={LayoutGrid} onClick={handleItemClick} />
+                  <SidebarCustomMenuItem label="Estado patrimonial" to="/erp/estado-patrimonial" icon={LayoutGrid} onClick={handleItemClick} />
+                  <SidebarCustomMenuItem label="Estado Resultado" to="/erp/estado-resultados" icon={LayoutGrid} onClick={handleItemClick} />
+                  <SidebarCustomMenuItem
+                    label="Admin"
+                    to="/erp/admin"
+                    icon={ListChecks}
+                    onClick={handleItemClick}
+                  />
                   <SidebarCustomMenuItem
                     label="Setup"
                     to="/erp/setup"

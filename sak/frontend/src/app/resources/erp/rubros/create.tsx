@@ -14,7 +14,7 @@ type ErpRubroCreateProps = {
 const ErpRubroCreateTitle = () => (
   <span className="inline-flex items-center gap-2">
     <GitBranch className="h-4 w-4" />
-    Crear rubro ERP
+    Crear Macro Rubro
   </span>
 );
 

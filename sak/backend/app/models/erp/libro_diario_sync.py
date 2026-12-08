@@ -358,6 +358,8 @@ def sync_real_presupuestos(
 ) -> dict[str, int]:
     period_date = date(anio, mes, 1)
     if not dry_run:
+        from app.services.erp_sync_guard import protect_sync_connection
+        protect_sync_connection(dest_conn)
         _protect_closed_period(dest_conn, anio, mes)
 
     if dry_run:
@@ -541,112 +543,4 @@ def run_sync(
     *,
     sync_presupuestos: bool = True,
 ) -> dict[str, int | bool | str]:
-    if batch_size <= 0:
-        raise ValueError("batch-size debe ser mayor a 0")
-
-    anio, mes = parse_periodo(periodo)
-    dest_url = get_dest_url()
-
-    print(f"Periodo objetivo: {anio:04d}-{mes:02d}")
-    print("Leyendo origen y sincronizando erp_libro_diario...")
-    periodo_normalizado = f"{anio:04d}-{mes:02d}"
-
-    source_conn_kwargs = get_source_connection_kwargs()
-
-    with psycopg.connect(dest_url) as dest_conn:
-        if not dry_run:
-            _protect_closed_period(dest_conn, anio, mes)
-        with psycopg.connect(**source_conn_kwargs) as source_conn:
-            allowed_centros = get_allowed_centros_costo(dest_conn)
-            accounts_created = ensure_missing_accounts(
-                source_conn=source_conn,
-                dest_conn=dest_conn,
-                anio=anio,
-                mes=mes,
-                allowed_centros=allowed_centros,
-                dry_run=dry_run,
-            )
-
-            with source_conn.cursor() as source_cur:
-                source_cur.execute(SELECT_QUERY, (allowed_centros, anio, mes, allowed_centros))
-
-                if dry_run:
-                    total = 0
-                    while True:
-                        chunk = source_cur.fetchmany(batch_size)
-                        if not chunk:
-                            break
-                        total += len(chunk)
-                    print(f"[dry-run] Registros que cumplen filtro: {total}")
-                    real_stats = (
-                        sync_real_presupuestos(dest_conn, anio, mes, dry_run=True)
-                        if sync_presupuestos
-                        else {
-                            "presupuestos_reset": 0,
-                            "presupuestos_created": 0,
-                            "presupuestos_updated": 0,
-                            "presupuestos_deleted_empty": 0,
-                            "presupuestos_reales_combos": 0,
-                        }
-                    )
-                    result_dry = {
-                        "periodo": periodo_normalizado,
-                        "dry_run": True,
-                        "allowed_centros": len(allowed_centros),
-                        "accounts_created": accounts_created,
-                        "rows_candidate": total,
-                        "rows_inserted": 0,
-                    }
-                    result_dry.update(real_stats)
-                    return result_dry
-
-                with dest_conn.cursor() as dest_cur:
-                    dest_cur.execute(
-                        """
-                        DELETE FROM public.erp_libro_diario
-                        WHERE periodo_anio = %s AND periodo_mes = %s
-                        """,
-                        (anio, mes),
-                    )
-
-                    total_insertados = 0
-                    while True:
-                        chunk = source_cur.fetchmany(batch_size)
-                        if not chunk:
-                            break
-                        rows = build_insert_rows(chunk)
-                        dest_cur.executemany(INSERT_QUERY, rows)
-                        total_insertados += len(rows)
-
-                real_stats = (
-                    sync_real_presupuestos(dest_conn, anio, mes, dry_run=False)
-                    if sync_presupuestos
-                    else {
-                        "presupuestos_reset": 0,
-                        "presupuestos_created": 0,
-                        "presupuestos_updated": 0,
-                        "presupuestos_deleted_empty": 0,
-                        "presupuestos_reales_combos": 0,
-                    }
-                )
-
-            with dest_conn.cursor() as cur:
-                cur.execute("""
-                    INSERT INTO public.erp_cash_periodos
-                        (created_at,updated_at,version,fecha_periodo,estado,movimientos_count,saldos_count,diario_cash_importado,mayor_cash_importado)
-                    VALUES (now(),now(),1,%s,'ABIERTO',0,0,true,false)
-                    ON CONFLICT (fecha_periodo) WHERE deleted_at IS NULL
-                    DO UPDATE SET diario_cash_importado=true,updated_at=now()
-                """, (date(anio, mes, 1),))
-            dest_conn.commit()
-            print(f"Sincronizacion finalizada. Registros insertados: {total_insertados}")
-            result_ok = {
-                "periodo": periodo_normalizado,
-                "dry_run": False,
-                "allowed_centros": len(allowed_centros),
-                "accounts_created": accounts_created,
-                "rows_candidate": total_insertados,
-                "rows_inserted": total_insertados,
-            }
-            result_ok.update(real_stats)
-            return result_ok
+    raise RuntimeError("La copia externa fue reemplazada por Sincronizacion ERP desde CSV")

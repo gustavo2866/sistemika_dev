@@ -1,13 +1,14 @@
 "use client";
 
-import { Edit } from "@/components/edit";
+import { Edit, type EditProps } from "@/components/edit";
 import { FormOrderDeleteButton } from "@/components/forms";
 import { ErpCashDiarioForm } from "./form";
 import { normalizeErpCashDiarioPayload } from "./model";
 
-export const ErpCashDiarioEdit = () => (
+export const ErpCashDiarioEdit = ({ id, redirect = "list" }: { id?: EditProps["id"]; redirect?: EditProps["redirect"] } = {}) => (
   <Edit
-    redirect="list"
+    id={id}
+    redirect={redirect}
     title="Editar movimiento del Diario Cash"
     className="max-w-5xl w-full"
     mutationMode="pessimistic"

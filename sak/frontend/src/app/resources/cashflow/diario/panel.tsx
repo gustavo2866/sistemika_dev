@@ -9,6 +9,7 @@ import type { LucideIcon } from "lucide-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { FinancialKpiCards } from "@/components/financial-kpi-cards";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,7 @@ type BalanceDetailTarget = {
   label: string;
 };
 type PanelResponse = {
+  sincronizacion_pendiente?: { id: number; estado: string; desde: string; hasta: string };
   periodo: string;
   cotizaciones_dolar?: Record<string, { valor: number | null; periodo: string | null }>;
   periods: Record<string, {
@@ -750,7 +752,7 @@ export const ErpCashPanel = () => {
               </td>
               {data.months.map((month) => {
                 const value = account[field][month.key] ?? 0;
-                const isProjected = projectedBalanceMonths.has(month.key);
+                const isProjected = projectedBalanceMonths.has(month.key) && !(account.record_counts[month.key] > 0);
                 return (
                   <td key={month.key} className={cn("border-r border-slate-100 px-1 py-1.5 text-right text-[9px] tabular-nums dark:border-slate-900", value < 0 && "text-rose-700 dark:text-rose-400")}>                
                     {isProjected ? (
@@ -843,7 +845,7 @@ export const ErpCashPanel = () => {
             size="sm"
             className="h-8 text-xs"
             onClick={openRebuildDialog}
-            disabled={rebuilding || query.isFetching || rebuildPeriodsPending}
+            disabled={rebuilding || query.isFetching || rebuildPeriodsPending || Boolean(query.data?.sincronizacion_pendiente)}
           >
             <RefreshCw className={cn("mr-1 size-3.5", (rebuilding || query.isFetching) && "animate-spin")} />
             {rebuilding ? "Actualizando…" : query.isFetching ? "Cargando panel…" : "Actualizar Cash"}
@@ -885,6 +887,11 @@ export const ErpCashPanel = () => {
         </div>
       </div>
 
+      {query.data?.sincronizacion_pendiente && <Alert variant="destructive" className="mb-3">
+        <AlertTitle>Actualización de Cash pendiente</AlertTitle>
+        <AlertDescription>La sincronización #{query.data.sincronizacion_pendiente.id} está {query.data.sincronizacion_pendiente.estado}.
+          Los datos de {query.data.sincronizacion_pendiente.desde} a {query.data.sincronizacion_pendiente.hasta} todavía no están actualizados. Consultá Sincronizar ERP para ver el avance o reanudar.</AlertDescription>
+      </Alert>}
       <FinancialKpiCards
         className="mb-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
         items={[

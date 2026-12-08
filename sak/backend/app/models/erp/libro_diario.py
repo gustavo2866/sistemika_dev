@@ -26,8 +26,9 @@ class ErpLibroDiario(Base, table=True):
         "centro_costo",
     ]
 
-    source_id: int = Field(
-        sa_column=Column(BigInteger, nullable=False, unique=True, index=True),
+    source_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True, unique=True, index=True),
         description="ID original del asiento en la tabla externa libro_diario",
     )
     empresa_id: int = Field(index=True)

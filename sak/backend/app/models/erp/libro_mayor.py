@@ -6,7 +6,7 @@ from typing import Any, ClassVar, List, Optional
 
 import psycopg
 from psycopg.rows import dict_row
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Numeric, SmallInteger, func
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Index, Numeric, SmallInteger, func
 from sqlmodel import Field
 
 from app.models.base import Base
@@ -15,6 +15,9 @@ from app.models.erp.libro_diario_sync import get_source_connection_kwargs, parse
 
 class ErpLibroMayor(Base, table=True):
     __tablename__ = "erp_libro_mayor"
+    __table_args__ = (
+        Index("idx_erp_libro_mayor_empresa_periodo", "empresa_id", "periodo_anio", "periodo_mes"),
+    )
 
     __searchable_fields__: ClassVar[List[str]] = [
         "nivel",
@@ -23,8 +26,9 @@ class ErpLibroMayor(Base, table=True):
         "centro_costo",
     ]
 
-    source_id: int = Field(
-        sa_column=Column(BigInteger, nullable=False, unique=True, index=True),
+    source_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, nullable=True, unique=True, index=True),
         description="ID original del registro en libro_mayor de la base externa",
     )
     empresa_id: int = Field(index=True)

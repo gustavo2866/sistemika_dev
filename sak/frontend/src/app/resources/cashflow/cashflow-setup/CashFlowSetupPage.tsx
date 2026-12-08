@@ -175,6 +175,8 @@ export const CashFlowSetupPage = () => {
   if (!defaultItem) {
     return <SetupEmptyState title="Setup" description="No hay opciones configuradas para CashFlow." />;
   }
+  if (key === "periodos") return <Navigate to={`${location.pathname.replace("/cashflow/setup/periodos", "/erp/admin/periodos")}${location.search}`} replace />;
+  if (key === "proyectado") return <Navigate to={`${location.pathname.replace("/cashflow/setup/proyectado", "/cashflow/admin/proyectado")}${location.search}`} state={location.state} replace />;
   if (!selectedItem) return <Navigate to={itemPath(defaultItem)} replace />;
 
   return (

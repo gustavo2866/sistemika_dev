@@ -346,7 +346,7 @@ def _build_panel_movimientos_stmt(
             (ErpCuenta.deleted_at.is_(None))
             & (ErpCuenta.nro_cuenta == ErpLibroDiario.cuenta_codigo),
         )
-        .join(ErpRubro, ErpRubro.id == ErpCuenta.rubro_id)
+        .outerjoin(ErpRubro, ErpRubro.id == ErpCuenta.rubro_id)
         .where(ErpLibroDiario.deleted_at.is_(None))
         .where(ErpLibroDiario.periodo_anio == anio)
         .where(ErpLibroDiario.periodo_mes == mes)
@@ -470,7 +470,7 @@ def get_erp_presupuesto_panel(
             Proyecto.id.label("proyecto_id"),
             Proyecto.nombre.label("proyecto_nombre"),
             ErpRubro.id.label("rubro_id"),
-            ErpRubro.nombre.label("rubro_nombre"),
+            func.coalesce(ErpRubro.nombre, "Pendiente de clasificación").label("rubro_nombre"),
             ErpCuenta.id.label("cuenta_id"),
             ErpCuenta.cod_cuenta.label("cuenta_codigo"),
             ErpCuenta.descripcion.label("cuenta_nombre"),
@@ -487,7 +487,7 @@ def get_erp_presupuesto_panel(
         )
         .join(Proyecto, ErpPresupuesto.proyecto_id == Proyecto.id)
         .join(ErpCuenta, ErpPresupuesto.erp_cuenta_id == ErpCuenta.id)
-        .join(ErpRubro, ErpCuenta.rubro_id == ErpRubro.id)
+        .outerjoin(ErpRubro, ErpCuenta.rubro_id == ErpRubro.id)
         .where(ErpPresupuesto.fecha >= fecha_desde)
         .where(ErpPresupuesto.fecha <= fecha_hasta)
         .where(ErpPresupuesto.deleted_at.is_(None))
@@ -672,7 +672,7 @@ def export_erp_presupuesto_panel_project(
     rows = session.exec(
         select(
             ErpRubro.id.label("rubro_id"),
-            ErpRubro.nombre.label("rubro_nombre"),
+            func.coalesce(ErpRubro.nombre, "Pendiente de clasificación").label("rubro_nombre"),
             ErpCuenta.cod_cuenta.label("cuenta_codigo"),
             ErpCuenta.descripcion.label("cuenta_nombre"),
             ErpCuenta.nro_cuenta.label("cuenta_orden"),
@@ -683,7 +683,7 @@ def export_erp_presupuesto_panel_project(
             func.coalesce(func.sum(ErpPresupuesto.obreros_cantidad), 0).label("obreros_cantidad"),
         )
         .select_from(ErpCuenta)
-        .join(ErpRubro, ErpRubro.id == ErpCuenta.rubro_id)
+        .outerjoin(ErpRubro, ErpRubro.id == ErpCuenta.rubro_id)
         .outerjoin(
             ErpPresupuesto,
             and_(

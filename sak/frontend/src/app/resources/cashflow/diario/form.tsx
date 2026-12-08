@@ -33,7 +33,7 @@ export const ErpCashDiarioForm = () => (
       title="Asiento y período"
       main={
         <div className="grid gap-2 md:grid-cols-3">
-          <FormNumber source="source_id" label="ID de origen" validate={required()} min={1} step={1} widthClass="w-full" />
+          <FormNumber source="source_id" label="ID ERP (opcional)" min={1} step={1} widthClass="w-full" />
           <FormNumber source="empresa_id" label="Empresa" validate={required()} min={1} step={1} widthClass="w-full" />
           <FormDate source="fecha" label="Fecha" validate={required()} widthClass="w-full" />
           <FormNumber source="periodo_anio" label="Año" validate={required()} min={2000} max={2200} step={1} widthClass="w-full" />

@@ -140,20 +140,20 @@ const ListActions = () => {
   );
 };
 
-export const ErpLibroMayorList = () => (
+export const ErpLibroMayorList = ({ rowClick = "edit" }: { rowClick?: any } = {}) => (
   <List
     resource="erp/libro-mayor"
     title="Libro Mayor ERP"
     filters={filters}
     actions={<ListActions />}
     debounce={300}
-    perPage={25}
+    perPage={10}
     pagination={<ListPaginator />}
-    sort={{ field: "source_id", order: "DESC" }}
+    sort={{ field: "id", order: "DESC" }}
     containerClassName={LIST_CONTAINER_2XL}
   >
     <ResponsiveDataTable
-      rowClick="edit"
+      rowClick={rowClick}
       mobileConfig={{
         primaryField: "cuenta_codigo",
         secondaryFields: ["fecha_periodo", "empresa_id", "nivel", "saldo_acumulado"],

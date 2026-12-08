@@ -22,6 +22,7 @@ else:
     logger.warning("OPENAI_API_KEY no configurada")
 
 from app.db import init_db
+from app.routers.erp_sincronizacion_router import erp_sincronizacion_router
 from app.routers.item_router import item_router
 from app.routers.user_router import user_router
 from app.routers.pais_router import pais_router
@@ -68,6 +69,7 @@ from app.routers.constructora_proyectos_conceptos_router import constructora_pro
 from app.routers.constructora_pedido_router import constructora_pedido_router
 from app.routers.erp_rubro_router import erp_rubro_router
 from app.routers.erp_cuenta_router import erp_cuenta_router
+from app.routers.erp_cuenta_catalogos_router import erp_cuenta_catalogos_router
 from app.routers.erp_cuenta_tipo_router import erp_cuenta_tipo_router
 from app.routers.erp_presupuesto_router import erp_presupuesto_router
 from app.routers.erp_libro_diario_router import erp_libro_diario_router
@@ -277,9 +279,11 @@ app.include_router(constructora_proyectos_conceptos_router)
 app.include_router(constructora_pedido_router)
 app.include_router(erp_rubro_router)
 app.include_router(erp_cuenta_router)
+app.include_router(erp_cuenta_catalogos_router)
 app.include_router(erp_cuenta_tipo_router)
 app.include_router(erp_presupuesto_router)
 app.include_router(erp_libro_diario_router)
+app.include_router(erp_sincronizacion_router)
 app.include_router(erp_libro_mayor_router)
 app.include_router(erp_cash_saldo_router)
 app.include_router(erp_cash_proyectado_router)

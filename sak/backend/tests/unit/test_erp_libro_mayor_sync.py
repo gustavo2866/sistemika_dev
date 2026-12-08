@@ -120,36 +120,15 @@ def test_importacion_completa_vacia_registra_disponibilidad_local(db_session,mon
     assert period.diario_cash_importado is False
 
 
-def test_endpoint_sync_libro_mayor_usa_periodo_y_devuelve_resultado(
-    db_session,
-    monkeypatch,
-):
-    expected = {
-        "periodo": "2026-08",
-        "rows_read": 10,
-        "rows_deleted": 8,
-        "rows_inserted": 10,
-    }
-    captured = {}
-
-    def fake_sync(session, periodo):
-        captured["session"] = session
-        captured["periodo"] = periodo
-        return expected
-
-    monkeypatch.setattr(
-        erp_libro_mayor_router,
-        "sync_libro_mayor_periodo",
-        fake_sync,
-    )
-
-    result = erp_libro_mayor_router.sync_erp_libro_mayor(
-        {"periodo": "2026-08"},
-        db_session,
-    )
-
-    assert result == expected
-    assert captured == {"session": db_session, "periodo": "2026-08"}
+def test_external_mayor_routes_are_retired(db_session, monkeypatch):
+    from fastapi import HTTPException
+    def forbidden(*args, **kwargs):
+        pytest.fail("No debe consultar la copia externa")
+    monkeypatch.setattr(erp_libro_mayor_router, "sync_libro_mayor_periodo", forbidden)
+    for endpoint in (erp_libro_mayor_router.sync_erp_libro_mayor, erp_libro_mayor_router.sync_erp_libro_mayor_range):
+        with pytest.raises(HTTPException) as error:
+            endpoint({"periodo":"2026-11"}, db_session)
+        assert error.value.status_code == 410
 
 
 def test_sync_libro_mayor_cerrado_conserva_datos_antes_de_consultar_erp(db_session, monkeypatch):

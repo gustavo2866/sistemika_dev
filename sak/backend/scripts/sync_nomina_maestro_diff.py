@@ -42,8 +42,8 @@ from scripts.import_nomina_maestro import (  # noqa: E402
 )
 
 
-BASE_EXCEL_PATH = ROOT / "data" / "nomina_maestro.xlsx"
-NEW_EXCEL_PATH = ROOT / "data" / "nomina_maestro_sep.xlsx"
+BASE_EXCEL_PATH = ROOT / "data" / "cash" / "nomina_maestro.xlsx"
+NEW_EXCEL_PATH = ROOT / "data" / "cash" / "nomina_maestro_sep.xlsx"
 
 
 @dataclass(frozen=True)

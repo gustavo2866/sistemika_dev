@@ -148,9 +148,9 @@ export const ErpLibroDiarioList = () => (
     filters={filters}
     actions={<ListActions />}
     debounce={300}
-    perPage={25}
+    perPage={10}
     pagination={<ListPaginator />}
-    sort={{ field: "source_id", order: "DESC" }}
+    sort={{ field: "id", order: "DESC" }}
     containerClassName={LIST_CONTAINER_2XL}
   >
     <ResponsiveDataTable

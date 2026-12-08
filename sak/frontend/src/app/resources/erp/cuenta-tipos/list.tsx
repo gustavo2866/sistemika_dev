@@ -60,7 +60,7 @@ type ErpCuentaTipoListProps = {
 export const ErpCuentaTipoList = ({
   embedded = false,
   rowClick = "edit",
-  perPage = 25,
+  perPage = 10,
   createTo,
 }: ErpCuentaTipoListProps = {}) => (
   <List

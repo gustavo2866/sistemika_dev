@@ -36,8 +36,8 @@ from app.db import engine  # noqa: E402
 from app.models.erp.cash_subcta import ErpCashSubcta  # noqa: E402
 
 
-SOURCE_CSV = BACKEND_ROOT / "data" / "erp_cash_subctas_1.csv"
-DEFAULT_REPORT = BACKEND_ROOT / "data" / "erp_cash_subctas_diff.csv"
+SOURCE_CSV = BACKEND_ROOT / "data" / "cash" / "erp_cash_subctas_1.csv"
+DEFAULT_REPORT = BACKEND_ROOT / "data" / "cash" / "erp_cash_subctas_diff.csv"
 EXPECTED_HEADER = ("tpo_subcta", "descripcion", "nro_subcta", "categoria")
 
 
@@ -110,7 +110,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Compara y sincroniza erp_cash_subctas contra "
-            "backend/data/erp_cash_subctas_1.csv."
+            "backend/data/cash/erp_cash_subctas_1.csv."
         ),
     )
     mode = parser.add_mutually_exclusive_group(required=True)

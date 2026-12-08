@@ -36,51 +36,29 @@ def test_iter_periods_includes_complete_range():
     ]
 
 
-def test_sync_range_can_defer_presupuesto_update(monkeypatch):
-    calls = []
-
-    def fake_run_sync(periodo, batch_size, dry_run, *, sync_presupuestos=True):
-        calls.append((periodo, batch_size, dry_run, sync_presupuestos))
-        return {"periodo": periodo}
-
-    monkeypatch.setattr(diario_router_module, "run_sync", fake_run_sync)
-
-    result = diario_router_module.sync_erp_libro_diario_range(
-        {
-            "periodo_desde": "2026-01",
-            "periodo_hasta": "2026-02",
-            "actualizar_presupuestos": False,
-        }
-    )
-
-    assert calls == [
-        ("202601", 5000, False, False),
-        ("202602", 5000, False, False),
-    ]
-    assert result["actualizar_presupuestos"] is False
+def test_external_routes_and_legacy_runner_are_retired_without_connecting(monkeypatch):
+    from fastapi import HTTPException
+    import pytest
+    from unittest.mock import MagicMock
+    from app.models.erp import libro_diario_sync as sync
+    connect = MagicMock()
+    monkeypatch.setattr(sync.psycopg, "connect", connect)
+    for endpoint in (diario_router_module.sync_erp_libro_diario, diario_router_module.sync_erp_libro_diario_range):
+        with pytest.raises(HTTPException) as error:
+            endpoint({"periodo": "2026-11"})
+        assert error.value.status_code == 410
+    with pytest.raises(RuntimeError, match="reemplazada"):
+        sync.run_sync("2026-11", 5000, False)
+    connect.assert_not_called()
 
 
-def test_sync_diario_cerrado_no_abre_origen_ni_reemplaza_datos(monkeypatch):
+def test_local_budget_still_protects_closed_period(monkeypatch):
     from unittest.mock import MagicMock
     import pytest
     from app.models.erp import libro_diario_sync as sync
-
     dest = MagicMock()
-    dest.__enter__.return_value = dest
-    dest.cursor.return_value.__enter__.return_value.fetchone.return_value = ("CERRADO",)
-    calls = []
-    def connect(*args, **kwargs):
-        calls.append((args, kwargs))
-        assert len(calls) == 1, "No debe conectar al ERP para un mes cerrado"
-        return dest
-    monkeypatch.setattr(sync, "get_dest_url", lambda: "destino")
-    monkeypatch.setattr(sync, "get_source_connection_kwargs", lambda: {})
-    monkeypatch.setattr(sync.psycopg, "connect", connect)
-    with pytest.raises(ValueError, match="debe reabrirse"):
-        sync.run_sync("2026-08", 5000, False)
     cursor = dest.cursor.return_value.__enter__.return_value
-    assert len(cursor.execute.call_args_list) == 1
-    assert "FOR UPDATE" in cursor.execute.call_args.args[0]
-    dest.commit.assert_not_called()
+    cursor.fetchone.side_effect = [(None,), ("CERRADO",)]
     with pytest.raises(ValueError, match="debe reabrirse"):
         sync.sync_real_presupuestos(dest, 2026, 8, False)
+    dest.commit.assert_not_called()

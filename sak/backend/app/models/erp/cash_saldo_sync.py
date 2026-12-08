@@ -55,6 +55,7 @@ def build_cash_saldo_payloads(
             continue
 
         payload = {field: _row_value(row, field) for field in SALDO_FIELDS}
+        payload["libro_mayor_id"] = _row_value(row, "id")
         payload["nivel"] = "subcuenta"
         payload["cuenta_codigo"] = cuenta_codigo
         payloads.append(payload)
@@ -70,4 +71,4 @@ def fetch_cash_saldo_source_rows(
         ErpLibroMayor.periodo_anio == anio, ErpLibroMayor.periodo_mes == mes,
         ErpLibroMayor.nivel == "subcuenta", ErpLibroMayor.cuenta_codigo.in_(fondo_account_codes),
         ErpLibroMayor.empresa_id.in_(CASH_EMPRESA_IDS), ErpLibroMayor.deleted_at.is_(None),
-    ).order_by(ErpLibroMayor.source_id)).all())
+    ).order_by(ErpLibroMayor.id)).all())

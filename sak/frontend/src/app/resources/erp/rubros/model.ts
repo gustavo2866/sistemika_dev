@@ -57,7 +57,7 @@ export const erpCuentaSchema = z.object({
   id: optionalId,
   version: optionalVersion,
   nro_cuenta: z.coerce.number().int().min(0),
-  cod_cuenta: z.string().trim().min(1).max(ERP_RUBRO_VALIDATION.COD_CUENTA_MAX_LENGTH),
+  cod_cuenta: z.string().trim().max(ERP_RUBRO_VALIDATION.COD_CUENTA_MAX_LENGTH).nullable().optional(),
   descripcion: z.string().trim().min(1).max(ERP_RUBRO_VALIDATION.DESCRIPCION_MAX_LENGTH),
   activo: booleanFromInput.default(true),
 });
@@ -110,7 +110,7 @@ export const normalizeErpRubroPayload = (data: Partial<ErpRubroFormValues>) => (
   cuentas: (data.cuentas ?? []).map((cuenta) => {
     const normalized: Record<string, unknown> = {
       nro_cuenta: toNumber(cuenta.nro_cuenta),
-      cod_cuenta: String(cuenta.cod_cuenta ?? "").trim(),
+      cod_cuenta: String(cuenta.cod_cuenta ?? "").trim() || null,
       descripcion: String(cuenta.descripcion ?? "").trim(),
       activo: toBoolean(cuenta.activo),
     };
