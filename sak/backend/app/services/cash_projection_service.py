@@ -193,6 +193,24 @@ def _calculate_historical(
     if function == FuncionProyeccion.AJUSTE_PONDERADO and not Decimal("0") <= factor <= Decimal("1"):
         raise ProjectionConfigurationError("El factor de Ajuste ponderado debe estar entre 0 y 1")
 
+    # Historical multipliers of zero need no base; weighted zero preserves its base.
+    if factor == 0 and function != FuncionProyeccion.AJUSTE_PONDERADO:
+        return CashProjectionCalculation(
+            cash_account_id=cash_account_id,
+            cash_account_description=cash_account.descripcion,
+            projection_method_id=method.id,
+            projection_method_name=method.nombre,
+            projection_detail_id=rule.id,
+            target_month=target_month,
+            base_month_from=rule.mes_base_desde,
+            base_month_to=rule.mes_base_hasta,
+            function=function,
+            factor=factor,
+            base_value=Decimal("0"),
+            projected_value=Decimal("0.00"),
+            base_values=(),
+        )
+
     base_start = _shift_month(target_month, rule.mes_base_desde)
     base_end = _shift_month(target_month, rule.mes_base_hasta)
     if function == FuncionProyeccion.PROMEDIO:

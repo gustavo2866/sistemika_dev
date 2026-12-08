@@ -202,6 +202,39 @@ def test_sin_cuentas_erp_usa_real_de_la_misma_cuenta_cash(db_session: Session):
     assert result.base_values[0].source == "REAL_CUENTA_CASH"
 
 
+@pytest.mark.parametrize("function", [FuncionProyeccion.ULTIMO, FuncionProyeccion.SUMA,
+    FuncionProyeccion.PROMEDIO, FuncionProyeccion.MAX, FuncionProyeccion.MIN])
+def test_factor_cero_no_exige_proyeccion_anterior_y_reconstruye_cash(db_session, function):
+    from app.services.cash_projection_generation_service import recalculate_cash_projections
+
+    _, account = _create_method(db_session, target_month=1, from_offset=-1, to_offset=-1,
+                              function=function, factor=Decimal("0"))
+    db_session.add(ErpCashProyectado(cuenta_cash_id=account.id, fecha_periodo=date(2026, 1, 1),
+                                   importe_proyectado=Decimal("999")))
+    db_session.commit()
+    result = calculate_cash_projection(db_session, cash_account_id=account.id, target_month=date(2026, 1, 1))
+    assert result.projected_value == Decimal("0.00")
+    assert result.base_values == ()
+    stats = recalculate_cash_projections(db_session, date(2026, 1, 1), date(2026, 1, 1))
+    assert stats['proyecciones_calculadas'] == 1
+    row = db_session.exec(select(ErpCashProyectado).where(ErpCashProyectado.cuenta_cash_id == account.id)).one()
+    assert row.importe_proyectado == Decimal("0.00")
+
+
+def test_ajuste_ponderado_factor_cero_conserva_base(db_session):
+    _, account = _create_method(db_session, target_month=2, from_offset=-1, to_offset=-1,
+                              function=FuncionProyeccion.AJUSTE_PONDERADO, factor=Decimal("0"))
+    db_session.add(ErpCashPeriodo(fecha_periodo=date(2026, 1, 1), estado="CERRADO"))
+    db_session.add(ErpCashProyectado(cuenta_cash_id=account.id, fecha_periodo=date(2026, 1, 1),
+                                   importe_proyectado=Decimal("125")))
+    _add_real(db_session, source_id=901, month=date(2026, 1, 1), erp_account=100,
+              cash_account_id=account.id, value=Decimal("900"))
+    db_session.commit()
+    result = calculate_cash_projection(db_session, cash_account_id=account.id, target_month=date(2026, 2, 1))
+    assert result.projected_value == Decimal("125.00")
+    assert result.base_values[0].value == Decimal("125")
+
+
 def test_periodo_no_cerrado_sin_proyeccion_informa_dato_faltante(db_session: Session):
     _, account = _create_method(
         db_session,
