@@ -29,7 +29,7 @@ En la consola: abrir el servicio, ir a **Escalamiento**, seleccionar **Facturaci
 
 ## Despliegues y verificación
 
-En el repo, mantener `--no-cpu-throttling` y el mínimo deseado en **todos** los caminos de despliegue del ambiente. Para test son `backend/scripts/deploy-gcp-test.ps1`, `cmd/deploy_gcp_test.ps1` y `.github/workflows/deploy-gcp-test.yml` (este último está en la raíz del repositorio padre de `sak`); los tres fijan `--min=0` y `--min-instances=0`. Si un deploy omite estos valores o conserva `--min-instances=1`, puede deshacer el ajuste o volver a dejar una instancia permanente. El workflow de producción `.github/workflows/deploy-gcp.yml` conserva mínimo 1 y no declara explícitamente el modo de CPU; al replicar el flujo en otro ambiente, agregar `--no-cpu-throttling` al deploy en vez de depender del valor heredado.
+En el repo, mantener `--no-cpu-throttling` y el mínimo deseado en **todos** los caminos de despliegue del ambiente. Para test son `backend/scripts/deploy-gcp-test.ps1`, `cmd/deploy_gcp_test.ps1` y `.github/workflows/deploy-gcp-test.yml` (este último está en la raíz del repositorio padre de `sak`); los tres fijan `--min=0` y `--min-instances=0`. Si un deploy omite estos valores o conserva `--min-instances=1`, puede deshacer el ajuste o volver a dejar una instancia permanente. El workflow de producción `.github/workflows/deploy-gcp.yml` conserva mínimo de revisión 1 y declara `--no-cpu-throttling` explícitamente para mantener CPU disponible fuera de solicitudes.
 
 Después de desplegar:
 

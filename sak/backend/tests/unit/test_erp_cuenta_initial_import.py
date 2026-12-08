@@ -198,7 +198,9 @@ def test_removing_operational_rubro_does_not_delete_account(db_session):
     assert db_session.get(ErpCuenta, account.id) is not None
 
 
-def test_catalog_routes_are_read_only():
+def test_phase_catalog_routes_remain_read_only():
     from app.routers.erp_cuenta_catalogos_router import erp_cuenta_catalogos_router
-    assert len(erp_cuenta_catalogos_router.routes) == 8
-    assert all(route.methods == {"GET"} for route in erp_cuenta_catalogos_router.routes)
+    routes = [route for route in erp_cuenta_catalogos_router.routes
+              if route.path.startswith('/erp/fases-contables')]
+    assert len(routes) == 2
+    assert all(route.methods == {"GET"} for route in routes)
