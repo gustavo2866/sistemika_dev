@@ -142,6 +142,8 @@ def import_cash_pendientes_csv(
     uploaded_by: int | None = None,
     mode: Literal["replace", "append"] = "replace",
 ) -> dict[str, object]:
+    from app.services.erp_sync_guard import protect_sync
+    protect_sync(session, lock=True)
     if mode not in {"replace", "append"}:
         raise ValueError("mode debe ser 'replace' o 'append'")
 

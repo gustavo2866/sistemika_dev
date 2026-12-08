@@ -108,17 +108,7 @@ def fetch_libro_mayor_source_rows(
     mes: int,
     allowed_centros: list[str],
 ) -> list[dict[str, Any]]:
-    try:
-        with psycopg.connect(
-            **get_source_connection_kwargs(),
-            row_factory=dict_row,
-        ) as source_conn, source_conn.cursor() as source_cur:
-            source_cur.execute(SOURCE_QUERY, (allowed_centros, anio, mes, allowed_centros))
-            return list(source_cur.fetchall())
-    except psycopg.Error as exc:
-        raise RuntimeError(
-            "No se pudo consultar libro_mayor en la base ERP original"
-        ) from exc
+    raise RuntimeError("La copia externa fue reemplazada por Sincronizacion ERP desde CSV")
 
 
 def sync_libro_mayor_periodo(

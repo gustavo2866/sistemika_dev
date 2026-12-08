@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import ClassVar, List, Optional
 
-from sqlalchemy import BigInteger, Column, DateTime, Numeric, SmallInteger, func
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Numeric, SmallInteger, func
 from sqlmodel import Field
 
 from app.models.base import Base
@@ -20,8 +20,10 @@ class ErpCashSaldo(Base, table=True):
         "centro_costo",
     ]
 
-    source_id: int = Field(
-        sa_column=Column(BigInteger, nullable=False, unique=True, index=True),
+    libro_mayor_id: Optional[int] = Field(default=None, sa_column=Column(
+        BigInteger, ForeignKey("erp_libro_mayor.id", ondelete="SET NULL"), unique=True, index=True))
+    source_id: Optional[int] = Field(
+        default=None, sa_column=Column(BigInteger, nullable=True, unique=True, index=True),
         description="ID original del saldo en la tabla externa libro_mayor",
     )
     empresa_id: int = Field(index=True)

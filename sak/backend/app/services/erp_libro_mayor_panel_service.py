@@ -151,7 +151,7 @@ def get_libro_mayor_reales_panel(
             Proyecto.id.label("proyecto_id"),
             Proyecto.nombre.label("proyecto_nombre"),
             ErpRubro.id.label("rubro_id"),
-            ErpRubro.nombre.label("rubro_nombre"),
+            func.coalesce(ErpRubro.nombre, "Pendiente de clasificación").label("rubro_nombre"),
             ErpCuenta.id.label("cuenta_id"),
             ErpCuenta.cod_cuenta.label("cuenta_codigo"),
             ErpCuenta.descripcion.label("cuenta_nombre"),
@@ -175,7 +175,7 @@ def get_libro_mayor_reales_panel(
             (ErpCuenta.deleted_at.is_(None))
             & (ErpCuenta.nro_cuenta == ErpLibroMayor.cuenta_codigo),
         )
-        .join(
+        .outerjoin(
             ErpRubro,
             (ErpRubro.deleted_at.is_(None))
             & (ErpRubro.id == ErpCuenta.rubro_id),

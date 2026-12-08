@@ -9,7 +9,7 @@ erp_rubro_crud = NestedCRUD(
         "cuentas": {
             "model": ErpCuenta,
             "fk_field": "rubro_id",
-            "allow_delete": True,
+            "allow_delete": False,
         }
     },
 )

@@ -16,6 +16,7 @@ import {
   ResponsiveDataTable,
   TextListColumn,
   buildListFilters,
+  type SetupListComponentProps,
 } from "@/components/forms/form_order";
 import { List, LIST_CONTAINER_WIDE } from "@/components/list";
 import { ReferenceField } from "@/components/reference-field";
@@ -196,29 +197,29 @@ const UnmappedToggleButton = () => {
   );
 };
 
-const ListActions = () => (
+const ListActions = ({ createTo }: { createTo?: string }) => (
   <div className="flex items-center gap-2">
     <FilterButton filters={filters} size="sm" />
     <UnmappedToggleButton />
-    <CreateButton label="Crear" />
+    <CreateButton label="Crear" to={createTo} />
     <ExportButton label="Exportar" />
   </div>
 );
 
-export const ErpCashPendientesInputList = () => (
+export const ErpCashPendientesInputList = ({ rowClick = "edit", createTo }: SetupListComponentProps = {}) => (
   <List
     resource="erp/cash/pendientes-input"
     title="Pendientes Cash"
     filters={filters}
-    actions={<ListActions />}
+    actions={<ListActions createTo={createTo} />}
     debounce={300}
-    perPage={25}
+    perPage={10}
     pagination={<ListPaginator />}
     sort={{ field: "uploaded_at", order: "DESC" }}
     containerClassName={LIST_CONTAINER_WIDE}
   >
     <ResponsiveDataTable
-      rowClick="edit"
+      rowClick={rowClick}
       mobileConfig={{
         primaryField: "nrocomp_raw",
         secondaryFields: [

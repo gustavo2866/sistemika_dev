@@ -126,3 +126,43 @@ def test_update_totals_by_icc_always_starts_in_2024_01(db_session):
     assert rows[0].total_debe_actualizado is None
     assert rows[1].total_debe_actualizado == Decimal("125.000000")
 
+
+def test_icc_skips_identical_values_but_detects_changed_inputs(db_session):
+    source = ErpIndice(codigo="ICC", fecha=date(2024, 1, 1), valor=100)
+    target = ErpIndice(codigo="ICC", fecha=date(2026, 2, 1), valor=125)
+    row = _mayor_row(1, 2024, 1, "100", "-40")
+    excluded = _mayor_row(2, 2024, 1, "100", "40")
+    excluded.empresa_id = 3
+    db_session.add_all([source, target, row, excluded])
+    db_session.commit()
+
+    def update():
+        result = update_libro_mayor_totals_by_icc(
+            db_session, periodo_destino=date(2026, 2, 1), empresa_ids=(1, 2, 5),
+        )
+        db_session.refresh(row)
+        return result
+
+    assert update()['rows_updated'] == 1
+    stamp, version = row.updated_at, row.version
+    assert update()['rows_updated'] == 0
+    assert (row.updated_at, row.version) == (stamp, version)
+    assert row.total_haber_actualizado == Decimal('-50.000000')
+    db_session.refresh(excluded)
+    assert excluded.total_debe_actualizado is None
+
+    # Base amounts and either ICC input can change independently of the target month.
+    for entity, field, value in [
+        (row, 'total_debe', Decimal('120')),
+        (source, 'valor', Decimal('80')),
+        (target, 'valor', Decimal('150')),
+        (row, 'total_haber_actualizado', None),
+    ]:
+        setattr(entity, field, value)
+        db_session.add(entity)
+        db_session.commit()
+        assert update()['rows_updated'] == 1
+        assert update()['rows_updated'] == 0
+    assert row.total_debe_actualizado == Decimal('225.000000')
+    assert row.total_haber_actualizado == Decimal('-75.000000')
+

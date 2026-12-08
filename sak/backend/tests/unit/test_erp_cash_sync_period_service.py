@@ -161,6 +161,47 @@ def test_iniciar_primer_abierto_lo_pone_en_cierre_sin_afectar_noviembre(db_sessi
     assert november.estado == "ABIERTO"
 
 
+@pytest.mark.parametrize("now,imported,expected", [
+    (datetime(2026, 12, 8, 15, tzinfo=UTC), True, "EN_CIERRE"),
+    (datetime(2026, 11, 20, 15, tzinfo=UTC), True, "ABIERTO"),
+    (datetime(2026, 12, 8, 15, tzinfo=UTC), False, "ABIERTO"),
+])
+def test_cerrar_avanza_al_siguiente_sincronizado_solo_si_es_mes_pasado(db_session, monkeypatch, now, imported, expected):
+    from app.services.erp_cash_sync_period_service import close_cash_sync_period
+    october, _, _ = setup_periods(db_session)
+    following = db_session.exec(select(ErpCashPeriodo).where(
+        ErpCashPeriodo.fecha_periodo == date(2026, 11, 1))).one()
+    following.diario_cash_importado = following.mayor_cash_importado = imported
+    db_session.add(following); db_session.commit()
+    monkeypatch.setattr("app.services.erp_cash_sync_period_service.current_utc_time", lambda: now)
+    begin_cash_sync(db_session, "2026-10")
+    close_cash_sync_period(db_session, date(2026, 10, 1))
+    db_session.commit()
+    db_session.refresh(october); db_session.refresh(following)
+    assert october.estado == "CERRADO"
+    assert following.estado == expected
+    closing = db_session.exec(select(ErpCashPeriodo).where(ErpCashPeriodo.estado == "EN_CIERRE")).all()
+    assert len(closing) == (1 if expected == "EN_CIERRE" else 0)
+
+
+def test_fallo_al_extender_revierte_tambien_avance_al_siguiente(db_session, monkeypatch):
+    october, _, _ = setup_periods(db_session)
+    following = db_session.exec(select(ErpCashPeriodo).where(
+        ErpCashPeriodo.fecha_periodo == date(2026, 11, 1))).one()
+    following.diario_cash_importado = following.mayor_cash_importado = True
+    db_session.add(following); db_session.commit()
+    monkeypatch.setattr("app.services.erp_cash_sync_period_service.current_utc_time",
+        lambda: datetime(2026, 12, 8, 15, tzinfo=UTC))
+    begin_cash_sync(db_session, "2026-10")
+    def fail(_):
+        raise ValueError("Fallo al extender")
+    monkeypatch.setattr("app.services.erp_cash_sync_period_service.ensure_projection_horizon", fail)
+    with pytest.raises(ValueError, match="extender"):
+        rebuild_cash(db_session, "2026-10", actuals_to="2026-11", close_period=True)
+    db_session.refresh(october); db_session.refresh(following)
+    assert october.estado == "EN_CIERRE" and following.estado == "ABIERTO"
+
+
 @pytest.mark.parametrize("period", ["2026-09", "2026-11"])
 def test_no_permite_iniciar_cerrado_ni_saltar_primer_no_cerrado(db_session, period):
     october, _, _ = setup_periods(db_session)
@@ -168,6 +209,17 @@ def test_no_permite_iniciar_cerrado_ni_saltar_primer_no_cerrado(db_session, peri
         begin_cash_sync(db_session, period)
     db_session.refresh(october)
     assert october.estado == "ABIERTO"
+
+
+def test_prioriza_unico_periodo_en_cierre_sobre_primer_abierto(db_session):
+    october, _, _ = setup_periods(db_session)
+    november = db_session.exec(select(ErpCashPeriodo).where(
+        ErpCashPeriodo.fecha_periodo == date(2026,11,1))).one()
+    november.estado = 'EN_CIERRE'
+    db_session.add(november); db_session.commit()
+    assert begin_cash_sync(db_session, '2026-11')['estado'] == 'EN_CIERRE'
+    db_session.refresh(october)
+    assert october.estado == 'ABIERTO'
 
 
 def test_cierre_y_extension_de_24_meses_conservan_manuales_e_historia(db_session):

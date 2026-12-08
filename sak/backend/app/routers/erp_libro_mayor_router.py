@@ -1,4 +1,6 @@
 from datetime import date
+import json
+from typing import Literal
 
 from fastapi import Body, Depends, HTTPException, Query
 from sqlmodel import Session
@@ -28,21 +30,70 @@ erp_libro_mayor_router = create_generic_router(
 )
 
 
+@erp_libro_mayor_router.get('/panel-contable')
+def get_contable_panel(periodo: str | None = None, empresas: list[int] | None = Query(default=None),
+                       session: Session = Depends(get_session)):
+    from app.services.erp_libro_mayor_contable_service import get_panel
+    try:
+        return get_panel(session, period=periodo, company_ids=empresas)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@erp_libro_mayor_router.get('/panel-contable/detail')
+def get_contable_detail(periodo: str, columna: Literal['debe', 'haber', 'neto'],
+                        cuentas: list[int] = Query(..., min_length=1), empresas: list[int] | None = Query(default=None),
+                        dimensiones: str | None = None,
+                        modo: Literal['movimientos', 'saldo'] = 'movimientos',
+                        session: Session = Depends(get_session)):
+    from app.services.erp_libro_mayor_contable_service import get_detail
+    try:
+        return get_detail(session, period=periodo, accounts=cuentas, side=columna, company_ids=empresas,
+                          dimensions=json.loads(dimensiones) if dimensiones is not None else None,
+                          include_opening=modo == 'saldo')
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@erp_libro_mayor_router.get('/panel-patrimonial')
+def get_patrimonial(periodo: str | None = None, empresas: list[int] | None = Query(default=None),
+                    session: Session = Depends(get_session)):
+    from app.services.erp_libro_mayor_contable_service import get_patrimonial_panel
+    try:
+        return get_patrimonial_panel(session, period=periodo, company_ids=empresas)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@erp_libro_mayor_router.get('/panel-resultados')
+def get_resultados(periodo: str | None = None, empresas: list[int] | None = Query(default=None), acumulado: bool = False,
+                    session: Session = Depends(get_session)):
+    from app.services.erp_libro_mayor_contable_service import get_resultados_panel
+    try:
+        return get_resultados_panel(session, period=periodo, company_ids=empresas, acumulado=acumulado)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@erp_libro_mayor_router.get('/panel-resultados/detail')
+def get_resultados_movements(periodo: str, cuentas: list[int] = Query(..., min_length=1),
+        empresas: list[int] | None = Query(default=None), dimensiones: str | None = None,
+        modo: Literal['mes', 'variacion'] = 'mes', acumulado: bool = False, session: Session = Depends(get_session)):
+    from app.services.erp_libro_mayor_contable_service import get_resultados_detail
+    try:
+        return get_resultados_detail(session, period=periodo, accounts=cuentas, company_ids=empresas,
+            dimensions=json.loads(dimensiones) if dimensiones is not None else None,
+            compare_previous=modo == 'variacion', acumulado=acumulado)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @erp_libro_mayor_router.post("/sync")
 def sync_erp_libro_mayor(
     payload: dict = Body(...),
     session: Session = Depends(get_session),
 ):
-    periodo = payload.get("periodo")
-    if not periodo:
-        raise HTTPException(status_code=400, detail="periodo es requerido (YYYY-MM o YYYYMM)")
-
-    try:
-        return sync_libro_mayor_periodo(session, str(periodo))
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    raise HTTPException(410, "La copia externa fue reemplazada por /erp/sincronizaciones")
 
 
 @erp_libro_mayor_router.post("/sync-range")
@@ -50,24 +101,7 @@ def sync_erp_libro_mayor_range(
     payload: dict = Body(...),
     session: Session = Depends(get_session),
 ):
-    periodo_desde = payload.get("periodo_desde")
-    periodo_hasta = payload.get("periodo_hasta")
-    if not periodo_desde or not periodo_hasta:
-        raise HTTPException(
-            status_code=400,
-            detail="periodo_desde y periodo_hasta son requeridos (YYYY-MM o YYYYMM)",
-        )
-
-    try:
-        return sync_libro_mayor_rango(
-            session,
-            str(periodo_desde),
-            str(periodo_hasta),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    raise HTTPException(410, "La copia externa fue reemplazada por /erp/sincronizaciones")
 
 
 @erp_libro_mayor_router.post("/update-icc")

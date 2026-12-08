@@ -29,7 +29,7 @@ class ErpRubro(Base, table=True):
     # Relationship
     cuentas: Optional[List["ErpCuenta"]] = Relationship(
         back_populates="rubro",
-        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+        sa_relationship_kwargs={"cascade": "save-update, merge"},
     )
 
     def __repr__(self) -> str:

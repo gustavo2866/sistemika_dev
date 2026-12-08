@@ -78,12 +78,12 @@ type ErpRubroListProps = {
 export const ErpRubroList = ({
   embedded = false,
   rowClick = "edit",
-  perPage = 25,
+  perPage = 10,
   createTo,
 }: ErpRubroListProps = {}) => (
   <List
     resource="erp/rubros"
-    title="Rubros ERP"
+    title="Macro Rubro"
     filters={filters}
     actions={<ListActions createTo={createTo} />}
     debounce={300}

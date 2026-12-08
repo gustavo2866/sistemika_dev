@@ -21,7 +21,7 @@ const optionalVersion = z.preprocess(
 
 export type ErpLibroMayor = {
   id: number | string;
-  source_id: number | string;
+  source_id?: number | string | null;
   empresa_id: number | string;
   periodo_anio: number | string;
   periodo_mes: number | string;
@@ -43,7 +43,7 @@ export type ErpLibroMayor = {
 };
 
 export const erpLibroMayorSchema = z.object({
-  source_id: z.coerce.number().int().positive("El ID de origen debe ser mayor a cero"),
+  source_id: optionalVersion,
   empresa_id: z.coerce.number().int().positive("La empresa debe ser mayor a cero"),
   periodo_anio: z.coerce.number().int().min(2000).max(2200),
   periodo_mes: z.coerce.number().int().min(1).max(12),
@@ -92,7 +92,7 @@ export const normalizeErpLibroMayorPayload = (
   data: Partial<ErpLibroMayorFormValues>,
 ) => {
   const payload: Record<string, unknown> = {
-    source_id: Number(data.source_id),
+    source_id: data.source_id ? Number(data.source_id) : null,
     empresa_id: Number(data.empresa_id),
     periodo_anio: Number(data.periodo_anio),
     periodo_mes: Number(data.periodo_mes),

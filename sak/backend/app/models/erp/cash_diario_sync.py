@@ -114,6 +114,7 @@ def build_cash_diario_payloads(
         payloads.append(
             {
                 "source_id": row.source_id,
+                "libro_diario_id": getattr(row, "id", None),
                 "empresa_id": row.empresa_id,
                 "fecha": row.fecha,
                 "periodo_anio": row.periodo_anio,
@@ -143,7 +144,7 @@ def fetch_source_rows(session: Session, anio: int, mes: int) -> tuple[list[Any],
     rows = session.exec(select(ErpLibroDiario).where(
         ErpLibroDiario.periodo_anio == anio, ErpLibroDiario.periodo_mes == mes,
         ErpLibroDiario.empresa_id.in_(CASH_EMPRESA_IDS), ErpLibroDiario.deleted_at.is_(None),
-    ).order_by(ErpLibroDiario.source_id)).all()
+    ).order_by(ErpLibroDiario.id)).all()
     rubros = session.exec(select(ErpCuenta.nro_cuenta, ErpRubro.nombre)
         .join(ErpRubro, ErpRubro.id == ErpCuenta.rubro_id)
         .where(ErpCuenta.deleted_at.is_(None), ErpRubro.deleted_at.is_(None))).all()
@@ -189,15 +190,21 @@ def remap_closed_cash_diario_periodo(session: Session, month: date) -> dict[str,
             session.add(row)
     # Recuperar renglones antes omitidos por estado, sin reemplazar el histórico.
     source_rows, rubros = fetch_source_rows(session, month.year, month.month)
-    existing_sources = set(session.exec(select(ErpCashDiario.source_id)).all())
+    existing = session.exec(select(ErpCashDiario)).all()
+    existing_local = {r.libro_diario_id for r in existing if r.libro_diario_id is not None}
+    existing_sources = {r.source_id for r in existing if r.source_id is not None}
     missing = [payload for payload in build_cash_diario_payloads(
         source_rows, rubros, mappings, fondos, categories, states,
-    ) if payload["source_id"] not in existing_sources]
+    ) if payload.get("libro_diario_id") not in existing_local
+      and (payload["source_id"] is None or payload["source_id"] not in existing_sources)]
     session.add_all(ErpCashDiario(**payload) for payload in missing)
-    saldo_sources = set(session.exec(select(ErpCashSaldo.source_id)).all())
+    existing_saldos = session.exec(select(ErpCashSaldo)).all()
+    saldo_local = {r.libro_mayor_id for r in existing_saldos if r.libro_mayor_id is not None}
+    saldo_sources = {r.source_id for r in existing_saldos if r.source_id is not None}
     missing_saldos = [payload for payload in build_cash_saldo_payloads(
         fetch_cash_saldo_source_rows(session, month.year, month.month, set(fondos)), set(fondos),
-    ) if payload["source_id"] not in saldo_sources]
+    ) if payload.get("libro_mayor_id") not in saldo_local
+      and (payload["source_id"] is None or payload["source_id"] not in saldo_sources)]
     session.add_all(ErpCashSaldo(**payload) for payload in missing_saldos)
     if missing or missing_saldos:
         period = session.exec(select(ErpCashPeriodo).where(
@@ -225,7 +232,11 @@ def sync_cash_diario_periodo(
     include_closed: bool = False,
     require_complete_sources: bool = True,
 ) -> dict[str, int | str]:
+    from app.services.erp_sync_guard import protect_sync
+    protect_sync(session, lock=True)
     anio, mes = parse_periodo(periodo)
+    from app.services.erp_sync_guard import require_current_books
+    require_current_books(session, date(anio, mes, 1), date(anio, mes, 1))
     cash_period = session.exec(
         select(ErpCashPeriodo).where(
             ErpCashPeriodo.fecha_periodo == date(anio, mes, 1),

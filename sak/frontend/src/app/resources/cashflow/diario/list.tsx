@@ -1,10 +1,5 @@
 "use client";
 
-import { useState } from "react";
-import { useNotify, useRefresh } from "ra-core";
-import { RefreshCw } from "lucide-react";
-
-import { CreateButton } from "@/components/create-button";
 import { ExportButton } from "@/components/export-button";
 import { FilterButton } from "@/components/filter-form";
 import {
@@ -19,11 +14,10 @@ import {
   ResponsiveDataTable,
   TextListColumn,
   buildListFilters,
+  type SetupListComponentProps,
 } from "@/components/forms/form_order";
 import { List, LIST_CONTAINER_WIDE } from "@/components/list";
 import { ReferenceField } from "@/components/reference-field";
-import { Button } from "@/components/ui/button";
-import { apiUrl } from "@/lib/dataProvider";
 import { CASH_CHOICES } from "./model";
 
 const filters = buildListFilters(
@@ -37,98 +31,27 @@ const filters = buildListFilters(
 );
 
 const actionButtonClass = "h-7 px-2 text-[10px] sm:h-8 sm:px-3 sm:text-xs";
-const currentPeriod = () => {
-  const today = new Date();
-  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
-};
-
 const ListActions = () => (
-  <SyncListActions />
+  <div className="flex flex-wrap items-center gap-2">
+    <FilterButton filters={filters} size="sm" buttonClassName={actionButtonClass} />
+    <ExportButton className={actionButtonClass} label="Exportar" />
+  </div>
 );
 
-const SyncListActions = () => {
-  const notify = useNotify();
-  const refresh = useRefresh();
-  const [periodo, setPeriodo] = useState(currentPeriod);
-  const [syncing, setSyncing] = useState(false);
-
-  const handleSync = async () => {
-    if (!periodo || !window.confirm(`Se reemplazarán los movimientos del período ${periodo}. ¿Continuar?`)) {
-      return;
-    }
-
-    setSyncing(true);
-    try {
-      const token = localStorage.getItem("auth_token");
-      const response = await fetch(`${apiUrl}/erp/cash/diario/sync`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ periodo }),
-      });
-
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.detail || "No se pudo sincronizar el Diario Cash");
-      }
-
-      notify(
-        `Período ${result.periodo}: ${result.rows_inserted} movimientos y ${result.saldos_inserted ?? 0} saldos generados`,
-        { type: "success" },
-      );
-      refresh();
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "No se pudo sincronizar el Diario Cash", {
-        type: "error",
-      });
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <FilterButton filters={filters} size="sm" buttonClassName={actionButtonClass} />
-      <CreateButton className={actionButtonClass} label="Crear" />
-      <ExportButton className={actionButtonClass} label="Exportar" />
-      <input
-        type="month"
-        value={periodo}
-        onChange={(event) => setPeriodo(event.target.value)}
-        className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-        aria-label="Período a sincronizar"
-      />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className={actionButtonClass}
-        onClick={handleSync}
-        disabled={syncing || !periodo}
-      >
-        <RefreshCw className={`mr-1 size-3.5 ${syncing ? "animate-spin" : ""}`} />
-        {syncing ? "Sincronizando" : "Sincronizar"}
-      </Button>
-    </div>
-  );
-};
-
-export const ErpCashDiarioList = () => (
+export const ErpCashDiarioList = ({ rowClick = "edit" }: SetupListComponentProps = {}) => (
   <List
     resource="erp/cash/diario"
     title="Diario Cash"
     filters={filters}
     actions={<ListActions />}
     debounce={300}
-    perPage={25}
+    perPage={10}
     pagination={<ListPaginator />}
     sort={{ field: "fecha", order: "DESC" }}
     containerClassName={LIST_CONTAINER_WIDE}
   >
     <ResponsiveDataTable
-      rowClick="edit"
+      rowClick={rowClick}
       mobileConfig={{ primaryField: "descripcion", secondaryFields: ["fecha", "cuenta_codigo", "cash"] }}
       className="text-[11px] [&_th]:text-[11px] [&_td]:text-[11px]"
     >

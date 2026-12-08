@@ -98,13 +98,13 @@ const CabeceraRubro = () => {
   return (
     <>
       <SectionBaseTemplate
-        title="Rubro"
+        title="Macro Rubro"
         main={
           <>
             <div className="flex flex-col gap-2 md:flex-row md:items-end">
               <FormText
                 source="nombre"
-                label="Rubro"
+                label="Macro Rubro"
                 validate={required()}
                 autoFocus
                 widthClass="w-full md:w-[420px]"
@@ -175,7 +175,6 @@ const DetalleCuentas = () => {
           <FormText
             source="cod_cuenta"
             label={false}
-            validate={required()}
             widthClass="w-full"
             maxLength={ERP_RUBRO_VALIDATION.COD_CUENTA_MAX_LENGTH}
             readOnly={!isActive}

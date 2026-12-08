@@ -23,7 +23,7 @@ const activoBadgeClass = (activo?: boolean | string | number | null) =>
 
 const ErpRubroEditTitle = () => {
   const { record } = useEditContext<ErpRubro>();
-  if (!record) return "Editar rubro ERP";
+  if (!record) return "Editar Macro Rubro";
 
   const activoLabel =
     record.activo === false || record.activo === "false" || record.activo === 0 || record.activo === "0"
@@ -35,7 +35,7 @@ const ErpRubroEditTitle = () => {
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-2 text-2xl font-bold leading-tight text-slate-950">
           <GitBranch className="h-4 w-4" />
-          Editar rubro ERP
+          Editar Macro Rubro
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-3">

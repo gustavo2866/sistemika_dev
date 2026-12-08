@@ -21,7 +21,12 @@ def update_libro_mayor_totals_by_icc(
     session: Session,
     *,
     periodo_destino: date | None = None,
+    empresa_ids: tuple[int, ...] | None = None,
+    solo_validar: bool = False,
 ) -> dict[str, object]:
+    from app.services.erp_sync_guard import protect_sync
+    if not solo_validar:
+        protect_sync(session, lock=True)
     requested_target_period = _month_start(periodo_destino or date.today())
     indices = session.exec(
         select(ErpIndice)
@@ -53,6 +58,7 @@ def update_libro_mayor_totals_by_icc(
         select(ErpLibroMayor.periodo_anio, ErpLibroMayor.periodo_mes)
         .where(
             ErpLibroMayor.deleted_at.is_(None),
+            ErpLibroMayor.empresa_id.in_(empresa_ids) if empresa_ids else True,
             (
                 (ErpLibroMayor.periodo_anio > ICC_UPDATE_START_PERIOD.year)
                 | (
@@ -88,22 +94,25 @@ def update_libro_mayor_totals_by_icc(
             if source_index <= 0:
                 raise ValueError(f"El valor ICC de {period:%Y-%m} debe ser mayor a cero")
             factor = target_index / source_index
+            if solo_validar:
+                continue
+            adjusted_debit = cast(ErpLibroMayor.total_debe * factor, Numeric(18, 6))
+            adjusted_credit = cast(ErpLibroMayor.total_haber * factor, Numeric(18, 6))
             result = session.exec(
                 update(ErpLibroMayor)
                 .where(
                     ErpLibroMayor.deleted_at.is_(None),
+                    ErpLibroMayor.empresa_id.in_(empresa_ids) if empresa_ids else True,
                     ErpLibroMayor.periodo_anio == period.year,
                     ErpLibroMayor.periodo_mes == period.month,
+                    (
+                        ErpLibroMayor.total_debe_actualizado.is_distinct_from(adjusted_debit)
+                        | ErpLibroMayor.total_haber_actualizado.is_distinct_from(adjusted_credit)
+                    ),
                 )
                 .values(
-                    total_debe_actualizado=cast(
-                        ErpLibroMayor.total_debe * factor,
-                        Numeric(18, 6),
-                    ),
-                    total_haber_actualizado=cast(
-                        ErpLibroMayor.total_haber * factor,
-                        Numeric(18, 6),
-                    ),
+                    total_debe_actualizado=adjusted_debit,
+                    total_haber_actualizado=adjusted_credit,
                     updated_at=now,
                     version=ErpLibroMayor.version + 1,
                 )
@@ -117,7 +126,8 @@ def update_libro_mayor_totals_by_icc(
                     "factor": str(factor.quantize(Decimal("0.000001"))),
                 }
             )
-        session.commit()
+        if not solo_validar:
+            session.commit()
     except Exception:
         session.rollback()
         raise

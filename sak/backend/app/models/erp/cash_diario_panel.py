@@ -628,6 +628,16 @@ def get_cash_panel(session: Session, periodo: str) -> dict[str, Any]:
         period_states,
         opening_balance=opening_balance,
     )
+    from sqlalchemy import inspect
+    from app.models.erp.sincronizacion import ErpSincronizacion
+    if inspect(session.connection()).has_table('erp_sincronizaciones'):
+        pending = session.exec(select(ErpSincronizacion).where(
+            ErpSincronizacion.estado.in_(['PENDIENTE', 'EJECUTANDO', 'ERROR']),
+            ErpSincronizacion.periodo_desde <= end_date,
+            ErpSincronizacion.periodo_hasta >= start_date)).first()
+        if pending:
+            panel['sincronizacion_pendiente'] = {'id': pending.id, 'estado': pending.estado,
+                'desde': pending.periodo_desde.isoformat()[:7], 'hasta': pending.periodo_hasta.isoformat()[:7]}
     return panel
 
 

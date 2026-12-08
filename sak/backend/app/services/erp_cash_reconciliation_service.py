@@ -76,7 +76,7 @@ def reconcile_cash(session: Session, months: set[date]) -> dict:
     # También detectar asientos enteros omitidos o pares de renglones que se
     # compensan: un diario incompleto puede seguir estando balanceado.
     source_rows = session.exec(select(
-        ErpLibroDiario.source_id, ErpLibroDiario.empresa_id, ErpLibroDiario.fecha,
+        ErpLibroDiario.id, ErpLibroDiario.source_id, ErpLibroDiario.empresa_id, ErpLibroDiario.fecha,
         ErpLibroDiario.tipo_asiento, ErpLibroDiario.nro_asiento, ErpLibroDiario.cuenta_codigo,
         ErpLibroDiario.periodo_anio, ErpLibroDiario.periodo_mes,
     ).where(
@@ -89,16 +89,20 @@ def reconcile_cash(session: Session, months: set[date]) -> dict:
     for row in source_rows:
         period = date(row.periodo_anio, row.periodo_mes, 1)
         if period in months and _asiento_key(row) in cash_entries:
-            expected[(row.empresa_id, period)].add(row.source_id)
-    stored_ids = set(session.exec(select(ErpCashDiario.source_id).where(
+            identity = ('erp', row.source_id) if row.source_id is not None else ('local', row.id)
+            expected[(row.empresa_id, period)].add(identity)
+    stored = session.exec(select(ErpCashDiario.source_id, ErpCashDiario.libro_diario_id).where(
         ErpCashDiario.deleted_at.is_(None),
         ErpCashDiario.periodo_anio * 12 + ErpCashDiario.periodo_mes >= first.year * 12 + first.month,
         ErpCashDiario.periodo_anio * 12 + ErpCashDiario.periodo_mes <= last.year * 12 + last.month,
-    )).all())
+    )).all()
+    stored_ids = {('erp', external) for external, _ in stored if external is not None}
+    stored_ids.update(('local', local) for _, local in stored if local is not None)
     for (company, period), source_ids in expected.items():
         missing = source_ids - stored_ids
         check("renglones_origen_faltantes", company, period, Decimal(len(missing)), Decimal(0),
-              source_ids=sorted(missing)[:20])
+              source_ids=sorted(value for kind, value in missing if kind == 'erp')[:20],
+              libro_diario_ids=sorted(value for kind, value in missing if kind == 'local')[:20])
     keys = {key for key in grouped_balances if key[1] in months} | set(fund_movements)
     for key in sorted(keys):
         company, period, account = key

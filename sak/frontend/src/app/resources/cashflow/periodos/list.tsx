@@ -67,7 +67,7 @@ export const ErpCashPeriodoList = ({
 }: ErpCashPeriodoListProps = {}) => (
   <List
     resource="erp/cash/periodos"
-    title="Períodos Cash"
+    title="Períodos"
     filters={filters}
     actions={<ListActions createTo={createTo} />}
     perPage={perPage}

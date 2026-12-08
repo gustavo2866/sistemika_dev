@@ -35,13 +35,29 @@ Instrucciones para agentes automatizados que trabajen en este repo.
 - `backend/data/erp/ejemplo_diario_operativo.csv` es una muestra ficticia de formato, no un archivo para cargar en ambientes reales.
 - Formato observado del diario operativo: Windows-1252, separador `;`, fechas `dd/mm/aaaa`, importes con coma decimal y signos originales. El archivo no incluye empresa: debe identificarse por separado.
 - Conservar el orden de las 22 columnas y la columna final vacia. Hay dos encabezados `descrip`; no usar un diccionario por nombre que pierda una de esas columnas.
-- Esta convencion documenta los archivos de entrada; el importador local aun no esta implementado.
+- El importador local esta implementado; ver el contrato de Actualizacion ERP indicado abajo.
 
 ## Componentes UI
 - Priorizar componentes reutilizables de `frontend/src/components`.
 - Si aplica, usar componentes del kit `shadcn admin`.
 - Solo usar componentes de `shadcn/ui` como ultima instancia.
 - Evitar crear componentes nuevos si ya existe uno reutilizable.
+
+## Sincronizacion ERP
+- Contrato vigente: `doc/03-devs/sincronizacion_erp_desde_libros_locales.md`.
+- Cargar CSV y ejecutar la sincronizacion son acciones independientes. Los nuevos CSV se guardan en el bucket GCP existente con nombres fijos por empresa; no agregar binarios a `erp_sync_archivos`, que conserva solo compatibilidad historica.
+- Diario y pendientes se suben por separado desde la fila de cada empresa. Sin checkbox de inclusion: la pantalla importa los pendientes disponibles en GCP; la API conserva compatibilidad con seleccion explicita. Solo pendientes usa libros locales vigentes y reconstruye Cash; no reprocesa libros/ICC/presupuesto ni cierra periodos. La cotizacion es obligatoria: periodo seleccionado o ultimo anterior con valor; se confirma junto con Cash. Mantener seguimiento, exclusion y reintento.
+- El preflight no recorre CSV. La lectura de ejecucion selecciona y valida los meses operativos una vez por empresa antes de modificar libros. Conservar el rollback mensual y la reanudacion de pasos confirmados.
+- La reapertura de un periodo elimina Diario, Mayor y reales Cash del mes, limpia reales contables de presupuesto e invalida sus marcas de procesamiento en una sola transaccion; siempre deja ABIERTO. Solo la sincronizacion establece EN_CIERRE. Contrato: `doc/03-devs/reapertura_periodo_erp.md`. La validacion de que no existan periodos posteriores procesados, la exclusion y la confirmacion pertenecen al nivel superior. No modificar meses posteriores ni agregar cascadas.
+- El popup Reabrir periodos coordina un rango desde enero de 2026 hasta el ultimo procesado calculado por el servidor. Ejecutar en orden descendente, con una transaccion por mes; ante un fallo detener y devolver completados y pendientes. No confundir este coordinador con el servicio individual ni con recalculos en cascada.
+
+## Actualizacion ERP
+- Contrato y comandos: `doc/03-devs/actualizacion_erp.md`.
+- Sincronizacion desde archivos recibidos: `doc/03-devs/sincronizacion_erp_desde_libros_locales.md`. Coordina empresas 1, 2 y 5 y usa solo los libros locales; no reactivar la copia externa retirada (HTTP 410).
+- Su seguimiento y archivos se conservan en la base. Las copias de trabajo en `backend/data/erp/sincronizacion/` no se versionan. Respetar la exclusion compartida y las referencias locales Cash; no usar un ID local como `source_id` del ERP.
+- Mantener separadas la actualizacion del Diario CSV y el recalculo local del Mayor; el coordinador confirma ambos por mes y propaga los Mayores posteriores una sola vez al terminar la ventana.
+- No consultar el ERP en este proceso ni incorporar incidentalmente integraciones Cash/presupuesto o controles de cierre que corresponden al nivel superior.
+- Pruebas focalizadas: `backend/tests/unit/test_erp_actualizacion.py`. Las pruebas PostgreSQL en `backend/tests/scripts/test_erp_actualizacion_postgres.py` requieren `ERP_ACTUALIZACION_TEST_DB_URL` explicito y usan un esquema aislado.
 
 ## Parte Diario del Agente v3
 - Estructura y contratos: `backend/agente/v3/subprocesses/parte_diario/README.md`.

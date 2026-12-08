@@ -15,7 +15,8 @@ const optionalId = z.preprocess(
 
 export type ErpCashDiario = {
   id: number | string;
-  source_id: number;
+  source_id?: number | null;
+  libro_diario_id?: number | null;
   empresa_id: number;
   fecha: string;
   periodo_anio: number;
@@ -38,7 +39,7 @@ export type ErpCashDiario = {
 };
 
 export const erpCashDiarioSchema = z.object({
-  source_id: z.coerce.number().int().positive(),
+  source_id: optionalId,
   empresa_id: z.coerce.number().int().positive(),
   fecha: z.string().min(1),
   periodo_anio: z.coerce.number().int().min(2000).max(2200),
@@ -77,7 +78,7 @@ const nullableText = (value: unknown) => {
 
 export const normalizeErpCashDiarioPayload = (data: Partial<ErpCashDiarioFormValues>) => {
   const payload: Record<string, unknown> = {
-    source_id: Number(data.source_id),
+    source_id: data.source_id ? Number(data.source_id) : null,
     empresa_id: Number(data.empresa_id),
     fecha: data.fecha,
     periodo_anio: Number(data.periodo_anio),

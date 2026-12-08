@@ -28,8 +28,11 @@ def rebuild_cash(
     session: Session, period_from: str, period_to: str | None = None, *, include_closed: bool = False,
     actuals_to: str | None = None,
     close_period: bool = False,
+    auto_commit: bool = True,
 ) -> dict[str, object]:
     """Reconstruye exclusivamente desde datos locales, en una transacción."""
+    from app.services.erp_sync_guard import protect_sync
+    protect_sync(session, lock=True)
     start = date(*parse_periodo(period_from), 1)
     end = date(*parse_periodo(period_to), 1) if period_to else get_projection_horizon(session).end
     if start < date(2025, 12, 1):
@@ -41,6 +44,8 @@ def rebuild_cash(
     actuals_end = date(*parse_periodo(actuals_to), 1) if actuals_to is not None else end
     if not start <= actuals_end <= end:
         raise ValueError("El límite de reales debe estar dentro del rango a reconstruir")
+    from app.services.erp_sync_guard import require_current_books
+    require_current_books(session, start, actuals_end)
     if close_period and include_closed:
         raise ValueError("No se puede cerrar un período incluyendo períodos cerrados")
     months = tuple(_months(start, end))
@@ -112,7 +117,10 @@ def rebuild_cash(
         if close_period:
             from app.services.erp_cash_sync_period_service import close_cash_sync_period
             closure = close_cash_sync_period(session, start)
-        session.commit()
+        if auto_commit:
+            session.commit()
+        else:
+            session.flush()
     except Exception:
         session.rollback()
         raise

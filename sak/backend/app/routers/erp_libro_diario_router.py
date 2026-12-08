@@ -31,26 +31,7 @@ def get_erp_sync_periods(periodo_desde: str = Query(...), session: Session = Dep
 
 @erp_libro_diario_router.post("/sync", status_code=204)
 def sync_erp_libro_diario(payload: dict = Body(...)):
-    periodo = payload.get("periodo")
-    batch_size = int(payload.get("batch_size", 5000))
-    dry_run = _parse_dry_run(payload.get("dry_run", False))
-    actualizar_presupuestos = _parse_dry_run(payload.get("actualizar_presupuestos", True))
-
-    if not periodo:
-        raise HTTPException(status_code=400, detail="periodo es requerido (YYYY-MM o YYYYMM)")
-
-    try:
-        run_sync(
-            periodo=str(periodo),
-            batch_size=batch_size,
-            dry_run=dry_run,
-            sync_presupuestos=actualizar_presupuestos,
-        )
-        return Response(status_code=204)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    raise HTTPException(410, "La copia externa fue reemplazada por /erp/sincronizaciones")
 
 
 def _parse_dry_run(value: object) -> bool:
@@ -78,40 +59,4 @@ def _iter_periods(periodo_desde: str, periodo_hasta: str) -> Iterator[str]:
 
 @erp_libro_diario_router.post("/sync-range")
 def sync_erp_libro_diario_range(payload: dict = Body(...)):
-    periodo_desde = payload.get("periodo_desde")
-    periodo_hasta = payload.get("periodo_hasta")
-    batch_size = int(payload.get("batch_size", 5000))
-    dry_run = _parse_dry_run(payload.get("dry_run", False))
-    actualizar_presupuestos = _parse_dry_run(payload.get("actualizar_presupuestos", True))
-
-    if not periodo_desde or not periodo_hasta:
-        raise HTTPException(
-            status_code=400,
-            detail="periodo_desde y periodo_hasta son requeridos (YYYY-MM o YYYYMM)",
-        )
-
-    try:
-        periodos = list(_iter_periods(str(periodo_desde), str(periodo_hasta)))
-        results = []
-        for periodo in periodos:
-            results.append(
-                run_sync(
-                    periodo=periodo,
-                    batch_size=batch_size,
-                    dry_run=dry_run,
-                    sync_presupuestos=actualizar_presupuestos,
-                )
-            )
-
-        return {
-            "periodo_desde": str(periodo_desde),
-            "periodo_hasta": str(periodo_hasta),
-            "dry_run": dry_run,
-            "actualizar_presupuestos": actualizar_presupuestos,
-            "periodos": periodos,
-            "resultados": results,
-        }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    raise HTTPException(410, "La copia externa fue reemplazada por /erp/sincronizaciones")

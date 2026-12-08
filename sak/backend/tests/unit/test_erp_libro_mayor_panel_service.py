@@ -18,6 +18,34 @@ from app.routers.erp_presupuesto_router import (
 from app.services.erp_libro_mayor_panel_service import get_libro_mayor_reales_panel
 
 
+def test_panels_keep_amounts_of_accounts_without_operational_rubro(db_session):
+    user = User(nombre="Pendientes", email="pendientes@panel.test")
+    account = ErpCuenta(nro_cuenta=5999, descripcion="Cuenta pendiente", cod_cuenta="5.99")
+    db_session.add_all([user, account])
+    db_session.flush()
+    project = Proyecto(nombre="Obra pendiente", estado="02-ejecucion", centro_costo=999, responsable_id=user.id)
+    db_session.add(project)
+    db_session.flush()
+    db_session.add_all([
+        ErpIndice(codigo="ICC", fecha=date(2023, 12, 1), valor=100),
+        ErpIndice(codigo="ICC", fecha=date.today().replace(day=1), valor=200),
+        ErpPresupuesto(erp_cuenta_id=account.id, proyecto_id=project.id, fecha=date(2024, 1, 1), egreso=100),
+        ErpLibroMayor(source_id=5999, empresa_id=1, periodo_anio=2024, periodo_mes=1,
+            nivel="subcuenta", cuenta_codigo=5999, centro_costo="999", total_debe=100,
+            total_haber=0, total_debe_actualizado=200, total_haber_actualizado=0,
+            saldo_anterior=0, fecha_periodo=date(2024, 1, 1)),
+    ])
+    db_session.commit()
+    budget = get_erp_presupuesto_panel(fecha_desde=date(2024, 1, 1), fecha_hasta=date(2024, 1, 31),
+        estado="all", proyecto_id=project.id, incluir_honorarios=True,
+        incluir_trabajos_terceros=True, session=db_session)["rows"][0]
+    assert budget["months"]["2024-01"]["egresos"] == 100
+    assert budget["rubros"][0]["rubro_nombre"] == "Pendiente de clasificación"
+    historical = get_libro_mayor_reales_panel(db_session, anio_desde=2024, anio_hasta=2024)["rows"][0]
+    assert historical["total"]["historico"] == -100
+    assert historical["rubros"][0]["rubro_nombre"] == "Pendiente de clasificación"
+
+
 @pytest.mark.parametrize("include_third_party", [True, False])
 @pytest.mark.parametrize("include_months", [True, False])
 def test_panel_filtra_terceros_por_concepto_y_recalcula_totales(

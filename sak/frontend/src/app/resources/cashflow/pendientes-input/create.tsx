@@ -1,12 +1,12 @@
 "use client";
 
-import { Create } from "@/components/create";
+import { Create, type CreateProps } from "@/components/create";
 import { ErpCashPendientesInputForm } from "./form";
 import { normalizeErpCashPendientesInputPayload } from "./model";
 
-export const ErpCashPendientesInputCreate = () => (
+export const ErpCashPendientesInputCreate = ({ redirect = "list" }: { redirect?: CreateProps["redirect"] } = {}) => (
   <Create
-    redirect="list"
+    redirect={redirect}
     title="Crear pendiente Cash"
     className="w-full max-w-5xl"
     transform={normalizeErpCashPendientesInputPayload}

@@ -105,6 +105,7 @@ from .constructora import (
 from .erp import (
     ErpRubro,
     ErpCuenta,
+    ErpRubroContable, ErpSubrubroContable, ErpFaseContable, ErpAnalisisContable,
     ErpCuentaTipo,
     ErpPresupuesto,
     ErpLibroDiario,
@@ -119,7 +120,10 @@ from .erp import (
     ErpCashPendientesInput,
     ErpEmpresa,
     ErpIndice,
+    ErpActualizacion, ErpActualizacionPeriodo,
 )
+
+from .erp.sincronizacion import ErpSyncArchivo, ErpSincronizacion
 
 __all__ = [
     "Base", 
@@ -211,6 +215,7 @@ __all__ = [
     "PedidoObraOrigen",
     "ErpRubro",
     "ErpCuenta",
+    "ErpRubroContable", "ErpSubrubroContable", "ErpFaseContable", "ErpAnalisisContable",
     "ErpCuentaTipo",
     "ErpPresupuesto",
     "ErpLibroDiario",
@@ -225,6 +230,7 @@ __all__ = [
     "ErpCashPendientesInput",
     "ErpEmpresa",
     "ErpIndice",
+    "ErpActualizacion", "ErpActualizacionPeriodo",
 ]
 
 
