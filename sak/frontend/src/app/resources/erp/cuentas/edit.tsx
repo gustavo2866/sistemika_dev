@@ -41,12 +41,12 @@ export const ErpCuentaEdit = ({
 }: ErpCuentaEditProps) => {
   const queryClient = useQueryClient();
   const location = useLocation();
-  const returnTo = ["/erp/libro-mayor/panel", "/erp/estado-patrimonial", "/erp/estado-resultados"].includes(location.state?.returnTo)
+  const returnTo = ["/erp/libro-mayor/panel", "/erp/estado-patrimonial", "/erp/estado-resultados", "/erp/balance"].includes(location.state?.returnTo)
     ? location.state.returnTo as string : null;
   return (
   <>
   {returnTo && <Button asChild variant="ghost" size="sm" className="mb-2 gap-2">
-    <Link to={returnTo}><ArrowLeft className="size-4" /> {returnTo === "/erp/estado-resultados" ? "Volver al estado de resultados"
+    <Link to={returnTo}><ArrowLeft className="size-4" /> {returnTo === "/erp/balance" ? "Volver a ERP Balance" : returnTo === "/erp/estado-resultados" ? "Volver al estado de resultados"
       : returnTo === "/erp/estado-patrimonial" ? "Volver al estado patrimonial" : "Volver al Mayor"}</Link>
   </Button>}
   <Edit
@@ -61,6 +61,7 @@ export const ErpCuentaEdit = ({
         void queryClient.invalidateQueries({ queryKey: ["erp-mayor-contable-panel"] });
         void queryClient.invalidateQueries({ queryKey: ["erp-patrimonial-panel"] });
         void queryClient.invalidateQueries({ queryKey: ["erp-resultados-panel"] });
+        void queryClient.invalidateQueries({ queryKey: ["erp-balance-panel"] });
       }
     } }}
     transform={normalizeErpCuentaPayload}

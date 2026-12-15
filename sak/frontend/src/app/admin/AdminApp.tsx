@@ -1308,6 +1308,7 @@ const AdminApp = () => {
         <Route path="/erp/libro-mayor/panel" element={<ErpLibroMayorPanel key="mayor" />} />
         <Route path="/erp/estado-patrimonial" element={<ErpLibroMayorPanel key="patrimonial" variant="patrimonial" />} />
         <Route path="/erp/estado-resultados" element={<ErpLibroMayorPanel key="resultados" variant="resultados" />} />
+        <Route path="/erp/balance" element={<ErpLibroMayorPanel key="balance" variant="balance" />} />
         <Route path="/erp/cash/panel" element={<ErpCashPanel />} />
         <Route path="/erp/cash/diario/panel" element={<Navigate to="/erp/cash/panel" replace />} />
         <Route path="/erp/presupuestos/panel" element={<ErpPresupuestoPanel />} />

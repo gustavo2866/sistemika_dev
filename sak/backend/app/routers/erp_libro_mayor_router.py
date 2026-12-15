@@ -45,32 +45,34 @@ def get_contable_detail(periodo: str, columna: Literal['debe', 'haber', 'neto'],
                         cuentas: list[int] = Query(..., min_length=1), empresas: list[int] | None = Query(default=None),
                         dimensiones: str | None = None,
                         modo: Literal['movimientos', 'saldo'] = 'movimientos',
+                        interanual: bool = False,
                         session: Session = Depends(get_session)):
     from app.services.erp_libro_mayor_contable_service import get_detail
     try:
         return get_detail(session, period=periodo, accounts=cuentas, side=columna, company_ids=empresas,
                           dimensions=json.loads(dimensiones) if dimensiones is not None else None,
-                          include_opening=modo == 'saldo')
+                          include_opening=modo == 'saldo', interanual=interanual)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @erp_libro_mayor_router.get('/panel-patrimonial')
-def get_patrimonial(periodo: str | None = None, empresas: list[int] | None = Query(default=None),
+def get_patrimonial(periodo: str | None = None, empresas: list[int] | None = Query(default=None), interanual: bool = False,
                     session: Session = Depends(get_session)):
     from app.services.erp_libro_mayor_contable_service import get_patrimonial_panel
     try:
-        return get_patrimonial_panel(session, period=periodo, company_ids=empresas)
+        return get_patrimonial_panel(session, period=periodo, company_ids=empresas, interanual=interanual)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @erp_libro_mayor_router.get('/panel-resultados')
 def get_resultados(periodo: str | None = None, empresas: list[int] | None = Query(default=None), acumulado: bool = False,
+                   interanual: bool = False,
                     session: Session = Depends(get_session)):
     from app.services.erp_libro_mayor_contable_service import get_resultados_panel
     try:
-        return get_resultados_panel(session, period=periodo, company_ids=empresas, acumulado=acumulado)
+        return get_resultados_panel(session, period=periodo, company_ids=empresas, acumulado=acumulado, interanual=interanual)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -78,12 +80,14 @@ def get_resultados(periodo: str | None = None, empresas: list[int] | None = Quer
 @erp_libro_mayor_router.get('/panel-resultados/detail')
 def get_resultados_movements(periodo: str, cuentas: list[int] = Query(..., min_length=1),
         empresas: list[int] | None = Query(default=None), dimensiones: str | None = None,
-        modo: Literal['mes', 'variacion'] = 'mes', acumulado: bool = False, session: Session = Depends(get_session)):
+        centro_costo: str | None = None,
+        modo: Literal['mes', 'variacion'] = 'mes', acumulado: bool = False, interanual: bool = False, session: Session = Depends(get_session)):
     from app.services.erp_libro_mayor_contable_service import get_resultados_detail
     try:
         return get_resultados_detail(session, period=periodo, accounts=cuentas, company_ids=empresas,
             dimensions=json.loads(dimensiones) if dimensiones is not None else None,
-            compare_previous=modo == 'variacion', acumulado=acumulado)
+            compare_previous=modo == 'variacion', acumulado=acumulado, interanual=interanual,
+            cost_center=centro_costo)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

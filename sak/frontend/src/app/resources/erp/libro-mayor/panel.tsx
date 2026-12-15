@@ -25,6 +25,7 @@ type DisplayColumn = { key: Amount | ComparisonAmount; label: string; period?: s
 type MayorNode = Record<Amount, number> & {
   id: string; label: string; level: string; codigo?: string | null; cuentas: number[]; children: MayorNode[];
   dimensiones?: CashMovementDetailTarget["dimensions"] | null;
+  centro_costo?: string | null;
   cuenta_id?: number | null;
   saldo_neto?: number | null; saldo_anterior?: number | null;
   variacion_neta?: number | null; variacion_porcentual?: number | null;
@@ -50,7 +51,8 @@ const movePeriod = (period: string, offset: number) => {
 const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim();
 
 const filterNodes = (nodes: MayorNode[], term: string): MayorNode[] => nodes.flatMap((node) => {
-  const values = node.level === "cuenta" ? [node.label, node.codigo ?? ""]
+  const values = node.level === "centro_costo" ? [node.label, node.centro_costo ?? ""]
+    : node.level === "cuenta" ? [node.label, node.codigo ?? ""]
     : node.level === "subcuenta" ? [node.dimensiones?.nro_subcuenta ?? "", node.dimensiones?.centro_costo ?? ""] : [];
   if (values.some((value) => normalizeSearch(value).includes(term))) return [node];
   const children = filterNodes(node.children, term);
@@ -76,15 +78,19 @@ const MayorSearch = ({ initialValue, onSearch, compact = false }: { initialValue
   </div>;
 };
 
-export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | "patrimonial" | "resultados" }) => {
+export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | "patrimonial" | "resultados" | "balance" }) => {
   const isStatement = variant !== "mayor";
   const isResultados = variant === "resultados";
-  const title = isResultados ? "Estado Resultado" : isStatement ? "Estado patrimonial" : "Libro Mayor";
-  const storeKey = isResultados ? "erp.resultadosPanel" : isStatement ? "erp.patrimonialPanel" : "erp.mayorPanel";
-  const panelPath = isResultados ? "/erp/estado-resultados" : isStatement ? "/erp/estado-patrimonial" : "/erp/libro-mayor/panel";
+  const isBalance = variant === "balance";
+  const hasResultados = isResultados || isBalance;
+  const title = isBalance ? "ERP Balance" : isResultados ? "Estado Resultado" : isStatement ? "Estado patrimonial" : "Libro Mayor";
+  const storeKey = isBalance ? "erp.balancePanel" : isResultados ? "erp.resultadosPanel" : isStatement ? "erp.patrimonialPanel" : "erp.mayorPanel";
+  const panelPath = isBalance ? "/erp/balance" : isResultados ? "/erp/estado-resultados" : isStatement ? "/erp/estado-patrimonial" : "/erp/libro-mayor/panel";
   const [period, setPeriod] = useStore(`${storeKey}.period`, "");
   const [resultMode, setResultMode] = useStore<"mensual" | "acumulado">(`${storeKey}.mode`, "mensual");
-  const accumulated = isResultados && resultMode === "acumulado";
+  const accumulated = hasResultados && resultMode === "acumulado";
+  const yearOverYear = isBalance && accumulated;
+  const shortComparison = isResultados || yearOverYear;
   const [search, setSearch] = useStore(`${storeKey}.search`, "");
   const searchTerm = normalizeSearch(search);
   const [storedCompanyIds, setCompanyIds] = useStore<number[] | null>(`${storeKey}.companies`, null);
@@ -107,43 +113,74 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
   const [detail, setDetail] = useState<CashMovementDetailTarget | null>(null);
   const applySearch = useCallback((value: string) => { setSearch(value); setDetail(null); }, [setSearch]);
   const query = useQuery<MayorPanel>({
-    queryKey: [isResultados ? "erp-resultados-panel" : isStatement ? "erp-patrimonial-panel" : "erp-mayor-contable-panel", period, effectiveCompanyIds, accumulated],
+    queryKey: [isBalance ? "erp-balance-panel" : isResultados ? "erp-resultados-panel" : isStatement ? "erp-patrimonial-panel" : "erp-mayor-contable-panel", period, effectiveCompanyIds, accumulated],
     enabled: companyIds === null || companyIds.length > 0,
     queryFn: async () => {
       const token = localStorage.getItem("auth_token");
       const params = new URLSearchParams();
       if (period) params.set("periodo", period);
-      if (accumulated) params.set("acumulado", "true");
+      if (yearOverYear) params.set("interanual", "true");
       for (const company of effectiveCompanyIds) params.append("empresas", String(company));
-      const response = await fetch(`${apiUrl}/erp/libro-mayor/${isResultados ? "panel-resultados" : isStatement ? "panel-patrimonial" : "panel-contable"}?${params}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "No se pudo consultar el Mayor");
-      return result;
+      const fetchPanel = async (endpoint: string, queryParams: URLSearchParams): Promise<MayorPanel> => {
+        const response = await fetch(`${apiUrl}/erp/libro-mayor/${endpoint}?${queryParams}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "No se pudo consultar el Mayor");
+        return result;
+      };
+      if (isBalance) {
+        const patrimonial = await fetchPanel("panel-patrimonial", params);
+        // Resolver Vigente una sola vez: ambos estados deben usar el mismo mes.
+        params.set("periodo", patrimonial.periodo);
+        if (accumulated) params.set("acumulado", "true");
+        const resultados = await fetchPanel("panel-resultados", params);
+        return {
+          ...patrimonial,
+          total: { ...patrimonial.total, children: [...patrimonial.total.children, ...resultados.total.children] },
+          cuentas_sin_tipo: [...new Set([...(patrimonial.cuentas_sin_tipo ?? []), ...(resultados.cuentas_sin_tipo ?? [])])],
+          periodos: patrimonial.periodos?.map((item) => {
+            const resultPeriod = resultados.periodos?.find((other) => other.periodo === item.periodo);
+            return { ...item, comparacion_disponible: item.comparacion_disponible && Boolean(resultPeriod?.comparacion_disponible) };
+          }),
+          signo_haber: `Importes en millones (M). ${yearOverYear ? "Comparación con el mismo período del año anterior. " : ""}Patrimonial: saldos contables al cierre del mes. Resultado: ${accumulated ? "movimientos acumulados desde enero" : "movimientos del mes"}, con ingresos positivos y egresos negativos.`,
+        };
+      }
+      if (accumulated) params.set("acumulado", "true");
+      return fetchPanel(isResultados ? "panel-resultados" : isStatement ? "panel-patrimonial" : "panel-contable", params);
     },
   });
   const selectedPeriod = period || query.data?.periodo || "";
-  const resultNode = isResultados ? query.data?.total.children.find((node) => node.level === "tipo" && node.label === "Resultado") : undefined;
+  const resultNode = hasResultados ? query.data?.total.children.find((node) => node.level === "tipo" && node.label === "Resultado") : undefined;
+  const isResultNode = (node: MayorNode) => isResultados || Boolean(isBalance && resultNode &&
+    (node.id === resultNode.id || node.id.startsWith(`${resultNode.id}/`)));
   const baseNodes = useMemo(() => isResultados
     ? query.data?.total.children.flatMap((node) => node.children) ?? []
     : query.data?.total.children ?? [], [isResultados, query.data]);
   const defaultExpandedIds = useMemo(() => baseNodes.map((node) => node.id), [baseNodes]);
   const expanded = useMemo(() => new Set(expandedIds ?? defaultExpandedIds), [expandedIds, defaultExpandedIds]);
-  const indicators = isResultados && resultNode
+  const resultIndicators = resultNode
     ? [{ node: resultNode, label: "Resultado neto", primary: true, variation: false },
-      ...baseNodes.slice(0, 2).map((node) => ({ node, label: node.label, primary: false, variation: false })),
-      { node: resultNode, label: accumulated ? "Variación acumulada" : "Variación mensual", primary: false, variation: true }]
-    : isStatement ? [...baseNodes].sort((a, b) => Number(b.label === "Patrimonio") - Number(a.label === "Patrimonio"))
-      .map((node) => ({ node, label: node.label, primary: node.label === "Patrimonio", variation: false })) : [];
+      ...resultNode.children.slice(0, 2).map((node) => ({ node,
+        label: isBalance && normalizeSearch(node.label).includes("resultado activ") ? "Operación"
+          // El maestro contiene tambien la variante escrita "ESTRUCUTURA".
+          : normalizeSearch(node.label).includes("estruc") ? "Estructura" : node.label,
+        primary: false, variation: false })),
+      ...(!isBalance ? [{ node: resultNode, label: accumulated ? "Variación acumulada" : "Variación mensual", primary: false, variation: true }] : [])] : [];
+  const patrimonialIndicators = [...baseNodes].filter((node) => node.label !== "Resultado")
+    .sort((a, b) => Number(b.label === "Patrimonio") - Number(a.label === "Patrimonio"))
+    .map((node) => ({ node, label: node.label, primary: node.label === "Patrimonio", variation: false }));
+  const operationValue = resultIndicators.find((item) => item.label === "Operación")?.node.saldo_neto;
+  const indicators = isBalance ? [...resultIndicators, ...patrimonialIndicators.filter((item) => item.node.label !== "Patrimonio")]
+    : isResultados ? resultIndicators : isStatement ? patrimonialIndicators : [];
   const visiblePeriods = query.data?.periodos?.slice(-2) ?? [];
   const displayColumns: DisplayColumn[] = isStatement ? visiblePeriods.flatMap((item) => [
-    { key: "saldo_neto" as const, label: `${item.periodo} ${isResultados ? "Resultado" : "Saldo"} (M)`, period: item.periodo, current: item.actual, groupStart: true },
+    { key: "saldo_neto" as const, label: `${item.periodo} ${isBalance ? accumulated ? "Saldo Acc" : "Saldo" : isResultados ? "Resultado" : "Saldo"} (M)`, period: item.periodo, current: item.actual, groupStart: true },
     ...(item.actual ? [{ key: "variacion_neta" as const, label: `${item.periodo} Var. (M)`, period: item.periodo, current: true }] : []),
-    ...(!isResultados || item.actual ? [{ key: "variacion_porcentual" as const, label: `${item.periodo} %`, period: item.periodo, current: item.actual }] : []),
+    ...(!shortComparison || item.actual ? [{ key: "variacion_porcentual" as const, label: `${item.periodo} %`, period: item.periodo, current: item.actual }] : []),
   ]) : columns;
   const panelTableColumns = isStatement ? <colgroup>
-    {(isResultados ? [46, 16, 16, 13, 9] : [42, 12, 8, 15, 13, 10]).map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
+    {(shortComparison ? [46, 16, 16, 13, 9] : [42, 12, 8, 15, 13, 10]).map((width, index) => <col key={index} style={{ width: `${width}%` }} />)}
   </colgroup> : tableColumns;
   const columnValue = (node: MayorNode, column: DisplayColumn) => column.period
     ? node.periodos?.[column.period]?.[column.key as ComparisonAmount] : node[column.key];
@@ -152,7 +189,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
     const value = columnValue(node, column);
     if (value == null) return csv ? "" : "—";
     const scaled = isStatement && key !== "variacion_porcentual" ? value / 1_000_000 : value;
-    return csv ? scaled.toFixed(2).replace(".", ",") : `${isResultados && key !== "saldo_neto" && scaled > 0 ? "+" : ""}${money(scaled)}${isResultados && key === "variacion_porcentual" ? " %" : ""}`;
+    return csv ? scaled.toFixed(2).replace(".", ",") : `${isResultNode(node) && key !== "saldo_neto" && scaled > 0 ? "+" : ""}${money(scaled)}${(isBalance || isResultNode(node)) && key === "variacion_porcentual" ? " %" : ""}`;
   };
   const visibleNodes = useMemo(() => searchTerm
     ? filterNodes(baseNodes, searchTerm)
@@ -170,7 +207,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
       node.children.forEach((child) => visit(child, labels));
     };
     visibleNodes.forEach((node) => visit(node, []));
-    if (resultNode) rows.push([query.data.periodo, companyLabel, "total", "Resultado del período", "",
+    if (isResultados && resultNode) rows.push([query.data.periodo, companyLabel, "total", "Resultado del período", "",
       ...displayColumns.map((column) => displayValue(resultNode, column, true))]);
     if (!isStatement) rows.push([query.data.periodo, companyLabel, "total", "Total general", "",
       ...columns.map(({ key }) => query.data!.total[key].toFixed(2).replace(".", ","))]);
@@ -179,7 +216,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
       const text = index < 5 && /^[\s]*[=+@-]/.test(value) ? `'${value}` : value;
       return `"${text.replaceAll('"', '""')}"`;
     }).join(";")).join("\r\n");
-    downloadCSV(`\uFEFF${csv}`, `${isResultados ? "estado_resultados" : isStatement ? "estado_patrimonial" : "libro_mayor"}_${accumulated ? "acumulado_" : ""}${query.data.periodo}_${companyIds?.join("-") ?? "todas"}`);
+    downloadCSV(`\uFEFF${csv}`, `${isBalance ? "erp_balance" : isResultados ? "estado_resultados" : isStatement ? "estado_patrimonial" : "libro_mayor"}_${accumulated ? "acumulado_" : ""}${query.data.periodo}_${companyIds?.join("-") ?? "todas"}`);
   };
   const selectPeriod = (value: string) => { setPeriod(value); setDetail(null); };
   const toggle = (id: string) => setExpandedIds((current: string[] | null) => {
@@ -194,12 +231,14 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
     dimensions: node.dimensiones ?? undefined,
   });
   const openPatrimonialDetail = (node: MayorNode, column: DisplayColumn) => setDetail({
-    month: column.period!, title: `${node.label} · ${column.key === "saldo_neto" ? isResultados ? accumulated ? "Resultado acumulado anual" : "Resultado mensual" : "Saldo" : "Variación"}`,
-    scope: "ledger", source: isResultados ? "resultados" : "mayor", side: "neto",
-    comparePrevious: isResultados && column.key === "variacion_neta",
-    accumulated,
-    balanceMode: !isResultados && column.key === "saldo_neto" ? "saldo" : "movimientos",
+    month: column.period!, title: `${node.label} · ${column.key === "saldo_neto" ? isResultNode(node) ? accumulated ? "Resultado acumulado anual" : "Resultado mensual" : "Saldo" : "Variación"}`,
+    scope: "ledger", source: isResultNode(node) ? "resultados" : "mayor", side: "neto",
+    comparePrevious: isResultNode(node) && column.key === "variacion_neta",
+    accumulated: isResultNode(node) && accumulated,
+    yearOverYear: yearOverYear && Boolean(column.current) && column.key === "variacion_neta",
+    balanceMode: !isResultNode(node) && column.key === "saldo_neto" ? "saldo" : "movimientos",
     accountCodes: node.cuentas, companyIds: effectiveCompanyIds,
+    ...(Object.prototype.hasOwnProperty.call(node, "centro_costo") ? { costCenter: node.centro_costo } : {}),
     dimensions: node.dimensiones ?? undefined, expectedAmount: columnValue(node, column) ?? undefined,
   });
   const amountCells = (node: MayorNode) => displayColumns.map((column) => {
@@ -212,16 +251,22 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
       isStatement && !column.current && "text-[10px] font-normal text-muted-foreground",
       column.current && "bg-stone-100/80 text-[11px] font-semibold dark:bg-stone-800/50",
       isStatement && column.current && "bg-teal-950/5 dark:bg-teal-100/5",
-      isResultados && key !== "saldo_neto" && (columnValue(node, column) ?? 0) > 0 && "text-emerald-700 dark:text-emerald-400",
+      isResultNode(node) && key !== "saldo_neto" && (columnValue(node, column) ?? 0) > 0 && "text-emerald-700 dark:text-emerald-400",
       (key === "saldo_final" || (!isStatement && key === "saldo_neto")) && "font-semibold",
       (columnValue(node, column) ?? 0) < 0 && (isStatement && !column.current
-        ? "text-rose-600/70 dark:text-rose-400/70" : "text-rose-700 dark:text-rose-400"))}>
+        ? "text-rose-600/70 dark:text-rose-400/70" : "text-rose-700 dark:text-rose-400"),
+      isBalance && "px-3 py-2.5 text-xs leading-5",
+      isBalance && !column.current && "text-slate-600 dark:text-slate-400",
+      isBalance && column.current && "bg-transparent font-medium",
+      isBalance && column.current && key === "saldo_neto" && "bg-teal-950/[0.04] text-sm font-semibold dark:bg-teal-100/[0.04]",
+      isBalance && column.current && key === "saldo_neto" && node.level === "tipo" && "text-[15px] font-bold",
+      isBalance && (columnValue(node, column) == null || columnValue(node, column) === 0) && "text-muted-foreground font-normal")}>
     {key === "debe" || key === "haber"
       ? <button type="button" className="rounded decoration-current/35 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
           disabled={!node.cuentas.length} title={`Ver asientos del ${key}`} onClick={() => openDetail(node, key)}>{money(node[key])}</button>
       : isStatement && key !== "variacion_porcentual" && columnValue(node, column) != null && node.cuentas.length
         ? <button type="button" className="rounded decoration-current/35 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
-            title={isResultados ? key === "saldo_neto" ? accumulated ? "Ver imputaciones desde enero" : "Ver imputaciones del resultado mensual" : "Ver imputaciones de los períodos comparados"
+            title={isResultNode(node) ? key === "saldo_neto" ? accumulated ? "Ver imputaciones desde enero" : "Ver imputaciones del resultado mensual" : "Ver imputaciones de los períodos comparados"
               : key === "saldo_neto" ? "Ver saldo anterior e imputaciones del mes" : "Ver imputaciones del mes"}
             onClick={() => openPatrimonialDetail(node, column)}>{displayValue(node, column)}</button>
         : displayValue(node, column)}
@@ -231,9 +276,12 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
     <tr className={cn("group transition-colors",
       node.level === "tipo" ? "bg-stone-200/70 font-semibold text-foreground dark:bg-stone-800"
         : node.level === "rubro" ? "bg-stone-100 font-semibold dark:bg-muted"
-        : node.level === "subrubro" ? "bg-muted/35 font-medium"
-        : node.level === "analisis" ? "bg-muted/15 font-medium" : "bg-background hover:bg-primary/5")}>
-      <td className={cn("border-b border-border/50 py-2 pr-2", (node.level === "cuenta" || node.level === "subcuenta") && "py-1.5")}
+        : node.level === "subrubro" || node.level === "centro_costo" ? "bg-muted/35 font-medium"
+        : node.level === "analisis" ? "bg-muted/15 font-medium" : "bg-background hover:bg-primary/5",
+      isBalance && "hover:bg-teal-950/[0.04] dark:hover:bg-teal-100/[0.04]",
+      isBalance && node.level === "tipo" && "bg-slate-100/80 dark:bg-slate-900/70",
+      isBalance && node.level === "rubro" && "bg-slate-50 dark:bg-muted/50")}>
+      <td className={cn("border-b border-border/50 py-2 pr-2", (node.level === "cuenta" || node.level === "subcuenta") && "py-1.5", isBalance && "py-2.5 text-xs")}
         style={{ paddingLeft: 12 + depth * 16 }}>
         {node.level === "cuenta" ? <div className="flex min-w-0 items-center gap-2">
           <button type="button" className="flex size-5 shrink-0 items-center justify-center rounded border bg-background/70"
@@ -250,7 +298,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
           <span className="flex size-5 shrink-0 items-center justify-center rounded border bg-background/70">
             {isExpanded(node.id) ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
           </span>
-          <span className={cn("min-w-0 truncate", node.level === "tipo" && "text-[11px] uppercase tracking-wider")} title={node.label}>{node.label}</span>
+          <span className={cn("min-w-0 truncate", node.level === "tipo" && "text-[11px] uppercase tracking-wider", isBalance && node.level === "tipo" && "text-xs tracking-wide")} title={node.label}>{node.label}</span>
           {node.codigo && <span className="shrink-0 text-[10px] font-normal text-muted-foreground">{node.codigo}</span>}
         </button> : <div className="flex min-w-0 items-center gap-2 border-l-2 border-border pl-3" title={`${node.label}${node.codigo ? ` · ${node.codigo}` : ""}`}>
           <span className="min-w-0 flex-1 truncate">{node.label}</span>
@@ -328,7 +376,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
     {isStatement && visiblePeriods.some((item) => !item.comparacion_disponible) && <Alert>
       <AlertTitle>Referencias históricas incompletas</AlertTitle><AlertDescription>
         {visiblePeriods.filter((item) => !item.comparacion_disponible).map((item) => <span className="block" key={item.periodo}>
-          {item.periodo}: {accumulated ? "faltan Mayores de una o más empresas en el tramo anual comparado" : !item.hay_mayor_actual ? "sin Mayor del mes" : !item.hay_mayor_anterior
+          {item.periodo}: {isBalance ? `referencias incompletas en el estado patrimonial o en el resultado${accumulated ? " acumulado anual" : " mensual"}` : accumulated ? "faltan Mayores de una o más empresas en el tramo anual comparado" : !item.hay_mayor_actual ? "sin Mayor del mes" : !item.hay_mayor_anterior
             ? `sin Mayor de ${item.periodo_anterior} para calcular la variación` : "faltan empresas en los libros comparados"}.
         </span>)}
         Los valores sin información suficiente se muestran como —.
@@ -337,25 +385,39 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
       {query.data!.cuentas_sin_tipo!.length} cuenta(s) sin tipo definido; sus importes no están incluidos en estos grupos.
     </p>}
     <div className={cn("flex shrink-0 flex-wrap items-center gap-3", isStatement && "justify-between")}>
-      {isStatement && indicators.length > 0 && !query.isError && companyIds?.length !== 0 && <div className={cn("grid w-full grid-cols-1 gap-2 sm:grid-cols-2", isResultados ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+      {isStatement && indicators.length > 0 && !query.isError && companyIds?.length !== 0 && <div className={cn("grid w-full gap-2", isBalance ? "grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_1fr]" : "grid-cols-1 sm:grid-cols-2", !isBalance && (isResultados ? "lg:grid-cols-4" : "lg:grid-cols-3"))}>
         {indicators.map((item) => {
           const variation = item.variation;
           const value = variation ? item.node.variacion_neta : item.node.saldo_neto;
           const delta = item.node.variacion_neta;
           const percent = item.node.variacion_porcentual;
-          return <Card key={item.label} className={cn("gap-0 rounded-lg py-0 shadow-none", item.primary && "border-teal-950 bg-teal-950 text-white")}>
-            <CardContent className="space-y-1 px-3 py-2.5">
-              <div className="truncate text-[11px] font-medium leading-4" title={item.label}>{item.label}</div>
+          const isLiability = isBalance && item.label === "Pasivo";
+          const magnitudeDelta = isLiability && value != null && delta != null ? Math.abs(value) - Math.abs(value - delta) : null;
+          const favorable = isLiability ? magnitudeDelta != null && magnitudeDelta <= 0 : delta != null && delta >= 0;
+          const rising = isLiability ? magnitudeDelta != null && magnitudeDelta >= 0 : delta != null && delta >= 0;
+          const structureRatio = isBalance && item.label === "Estructura" && value != null && operationValue != null && operationValue > 0
+            ? Math.abs(value) / operationValue * 100 : null;
+          return <Card key={item.label} className={cn("gap-0 rounded-lg py-0 shadow-none",
+            isBalance && "rounded-xl",
+            isBalance && item.primary && "col-span-2 xl:col-span-1",
+            isBalance && (item.label === "Activo" || isLiability) && "bg-muted/30",
+            item.primary && "border-teal-950 bg-teal-950 text-white")}>
+            <CardContent className={cn("space-y-1 px-3 py-2.5", isBalance && "flex h-full flex-col items-start gap-1.5 space-y-0 px-3 py-3")}>
+              <div className={cn("truncate text-[11px] font-medium leading-4", isBalance && !item.primary && "text-muted-foreground")} title={item.label}>{item.label}</div>
               <button type="button" disabled={value == null || !item.node.cuentas.length}
-                className="whitespace-nowrap text-xl font-semibold leading-6 tracking-tight tabular-nums underline-offset-4 hover:underline"
+                className={cn("whitespace-nowrap text-xl font-semibold leading-6 tracking-tight tabular-nums underline-offset-4 hover:underline", isBalance && "text-lg leading-6", isBalance && item.primary && "text-2xl leading-7")}
                 onClick={() => openPatrimonialDetail(item.node, { key: variation ? "variacion_neta" : "saldo_neto", label: item.label, period: selectedPeriod, current: true })}>
                 {value == null ? "—" : `${variation && value > 0 ? "+" : value < 0 ? "−" : ""}$ ${money(Math.abs(value) / 1_000_000)} M`}
               </button>
-              <div className={cn("text-[10px] leading-4", variation ? "text-muted-foreground" : delta == null ? "text-muted-foreground"
-                : delta >= 0 ? item.primary ? "text-green-300" : "text-emerald-700 dark:text-emerald-400" : item.primary ? "text-rose-300" : "text-rose-700 dark:text-rose-400")}>
+              <div className={cn("text-[10px] leading-4", isBalance && "mt-auto", variation ? "text-muted-foreground" : delta == null ? "text-muted-foreground"
+                : favorable ? item.primary ? "text-green-300" : "text-emerald-700 dark:text-emerald-400" : item.primary ? "text-rose-300" : "text-rose-700 dark:text-rose-400")}>
                 {variation ? `Respecto de ${query.data?.periodo_anterior}`
-                  : `${delta == null ? "" : delta >= 0 ? "↑ " : "↓ "}${percent == null ? "—" : money(Math.abs(percent)) + " %"} vs. ${query.data?.periodo_anterior}`}
+                  : `${isLiability ? "Pasivo " : ""}${delta == null ? "" : rising ? "↑ " : "↓ "}${percent == null ? "—" : money(Math.abs(percent)) + " %"} vs. ${query.data?.periodo_anterior}`}
               </div>
+              {isBalance && item.label === "Estructura" && <div className="text-[10px] leading-4 text-muted-foreground"
+                title="Importe absoluto de Estructura dividido por el resultado de Operación. Requiere una Operación positiva.">
+                {structureRatio == null ? "— %" : `${money(structureRatio)} %`} de Operación
+              </div>}
             </CardContent>
           </Card>;
         })}
@@ -363,7 +425,7 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
       {!isStatement && <MayorSearch initialValue={search} onSearch={applySearch} />}
       {!isStatement && searchTerm && <span className="text-[10px] text-muted-foreground">Filtra filas; saldos y totales completos del período.</span>}
     </div>
-    <div className={cn("flex shrink-0 items-center justify-between gap-2 text-[10px] text-muted-foreground", isStatement ? "flex-nowrap" : "flex-wrap")}>
+    <div className={cn("flex shrink-0 items-center justify-between gap-2 text-[10px] text-muted-foreground", isStatement && !isBalance ? "flex-nowrap" : "flex-wrap")}>
       {isStatement ? <div className="flex min-w-0 max-w-[410px] flex-1 items-center gap-2">
           <MayorSearch initialValue={search} onSearch={applySearch} compact />
           <Button size="sm" variant="outline" className="h-8 shrink-0 gap-1.5 px-2.5 text-[11px]" disabled={Boolean(searchTerm)}
@@ -371,7 +433,8 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
         </div>
         : <span>Tipo <ChevronRight className="mx-1 inline size-3" /> Rubro <ChevronRight className="mx-1 inline size-3" /> Subrubro
           <ChevronRight className="mx-1 inline size-3" /> Cuenta <ChevronRight className="mx-1 inline size-3" /> Subcuenta (tipo · número · centro de costo)</span>}
-      {isResultados ? <div className="ml-auto flex shrink-0 items-center rounded-md border p-0.5" role="group" aria-label="Modo del resultado">
+      {hasResultados ? <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-md border p-0.5" role="group" aria-label="Modo del resultado">
+          {isBalance && <span className="px-1.5 text-[10px]">Resultado</span>}
           {(["mensual", "acumulado"] as const).map((mode) => <Button key={mode} size="sm" variant="ghost"
             aria-pressed={resultMode === mode} className={cn("h-7 px-3 text-xs", resultMode === mode && "bg-teal-950 text-white hover:bg-teal-900 hover:text-white")}
             onClick={() => { setResultMode(mode); setDetail(null); }}>{mode === "mensual" ? "Mensual" : "Acumulado"}</Button>)}
@@ -389,20 +452,20 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
         <table className={cn("w-full table-fixed border-collapse text-[11px]", isStatement ? "min-w-[800px]" : "min-w-[1000px]")}>
           {panelTableColumns}
           <thead className="sticky top-0 z-20 bg-slate-50 text-[10px] font-semibold text-slate-600 shadow-[0_1px_0_var(--border)] dark:bg-muted dark:text-muted-foreground">
-            {isResultados ? <>
+            {shortComparison ? <>
               <tr>
                 <th rowSpan={2} scope="col" className="px-3 py-2 text-left align-middle">Clasificación / Cuenta</th>
                 {visiblePeriods.map((item) => <th key={item.periodo} colSpan={item.actual ? 3 : 1} scope="colgroup"
                   className={cn("border-l border-b border-border/60 px-2 py-1.5 text-center text-xs",
                     item.actual ? "bg-teal-950/10 font-bold text-foreground dark:bg-teal-100/10" : "font-medium text-muted-foreground")}>
-                  {item.periodo}{accumulated && <span className="ml-1.5 text-[9px] font-normal">Acum. anual</span>}
+                  {item.periodo}{!isBalance && accumulated && <span className="ml-1.5 text-[9px] font-normal">Acum. anual</span>}
                 </th>)}
               </tr>
               <tr>{displayColumns.map((column) => <th key={`${column.period}:${column.key}`} scope="col"
-                className={cn("px-1.5 py-1 text-right text-[10px] font-medium",
+                className={cn("px-1.5 py-1 text-right text-[10px] font-medium", isBalance && "px-3 py-1.5 text-[11px]",
                   column.groupStart && "border-l border-border/60",
                   column.current && "bg-teal-950/5 text-foreground dark:bg-teal-100/5")}>
-                {column.key === "saldo_neto" ? "Resultado" : column.key === "variacion_neta" ? "Var." : "%"}
+                {column.key === "saldo_neto" ? isBalance ? accumulated ? "Saldo Acc" : "Saldo" : "Resultado" : column.key === "variacion_neta" ? "Var." : "%"}
               </th>)}</tr>
             </> : isStatement ? <>
               <tr>
@@ -417,8 +480,8 @@ export const ErpLibroMayorPanel = ({ variant = "mayor" }: { variant?: "mayor" | 
                   title={column.key !== "saldo_neto" ? "Variación respecto del mes anterior; base cero: —" : isResultados ? "Resultado mensual en millones" : "Saldo neto en millones"}
                   className={cn("px-1.5 py-1 text-right", column.groupStart && "border-l border-border/70",
                     column.current ? "bg-teal-950/5 text-[10px] font-semibold text-foreground dark:bg-teal-100/5"
-                      : "text-[9px] font-normal text-muted-foreground")}>
-                  {column.key === "saldo_neto" ? isResultados ? "Resultado" : "Saldo" : column.key === "variacion_neta" ? "Var." : "%"}
+                      : "text-[9px] font-normal text-muted-foreground", isBalance && "px-3 py-1.5 text-[11px]")}>
+                  {column.key === "saldo_neto" ? isBalance ? accumulated ? "Saldo Acc" : "Saldo" : isResultados ? "Resultado" : "Saldo" : column.key === "variacion_neta" ? "Var." : "%"}
                 </th>)}
               </tr>
             </> : <tr><th className="px-3 py-3 text-left">Clasificación / Cuenta</th>

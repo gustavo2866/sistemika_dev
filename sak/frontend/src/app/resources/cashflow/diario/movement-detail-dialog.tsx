@@ -38,6 +38,8 @@ export type CashMovementDetailTarget = {
   source?: "mayor" | "resultados";
   comparePrevious?: boolean;
   accumulated?: boolean;
+  yearOverYear?: boolean;
+  costCenter?: string | null;
   accountCodes?: number[];
   companyIds?: number[];
   dimensions?: { tipo_subcuenta: string | null; nro_subcuenta: string | null; centro_costo: string | null };
@@ -60,10 +62,11 @@ const DETAIL_SCOPE_LABELS: Record<CashMovementDetailTarget["scope"], string> = {
 };
 const mayorScopeLabel = (target: CashMovementDetailTarget) => target.source === "resultados"
   ? target.accumulated
-    ? target.comparePrevious ? "Acumulado anual menos acumulado anterior · signos invertidos" : "Resultado acumulado desde enero · signos invertidos"
+    ? target.comparePrevious ? target.yearOverYear ? "Acumulado menos igual tramo del año anterior · signos invertidos" : "Acumulado anual menos acumulado anterior · signos invertidos" : "Resultado acumulado desde enero · signos invertidos"
     : target.comparePrevious ? "Resultado del mes menos resultado anterior · signos invertidos" : "Resultado mensual · signos invertidos"
   : target.balanceMode === "saldo"
   ? "Saldo anterior + imputaciones netas del mes"
+  : target.yearOverYear ? "Libro Diario · Movimientos netos de los últimos 12 meses"
   : `Libro Diario · ${target.side === "neto" ? "Neto del mes" : target.side === "haber" ? "Haber" : "Debe"}`;
 const periodToDate = (period: string) => {
   const [year, month] = period.split("-").map(Number);

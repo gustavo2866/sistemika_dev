@@ -18,6 +18,36 @@ No utiliza el saldo acumulado ni arrastra aperturas. La inversión uniforme mues
 
 ## Comparación
 
+### Apertura de OBRAS por centro de costo
+
+En el subrubro contable `01 - OBRAS`, la jerarquía es Subrubro → Centro de costo
+→ Análisis → Cuenta → Subcuenta/Centro de costo. Se aplica tanto en Estado
+Resultado como en ERP Balance, en modo mensual y acumulado/interanual. Los demás
+subrubros mantienen su jerarquía anterior y los importes agregados no cambian.
+
+Cada centro muestra su código y el nombre del proyecto local, resumido a 40
+caracteres. Si hay varios proyectos no eliminados para el mismo centro, se usa
+un solo nombre (primero alfabéticamente) sin multiplicar importes. Un código sin
+proyecto se muestra como «Sin obra identificada» y la apertura sin código como
+«Sin centro de costo». No se omiten sus saldos. Los nombres se resuelven en la
+misma consulta agrupada, sin consultas adicionales por obra o mes.
+
+Dentro de OBRAS solo se muestran centros y descendientes con movimientos en
+alguna de las dos ventanas visibles: mes seleccionado o anterior en Mensual;
+los dos tramos enero-mes comparados en Acumulado. El arrastre de saldos o la
+actividad exclusiva de los meses usados como base histórica no los habilitan.
+Se mide actividad con la suma de valores absolutos de Debe/Haber del Mayor,
+antes de agrupar: los movimientos que se compensan, incluidas reversiones en
+la misma apertura, conservan la obra aunque su resultado sea cero. El filtro
+se aplica a pantalla y CSV, sin alterar los cálculos ni los demás subrubros.
+
+El nodo Centro de costo y sus descendientes conservan un filtro de centro para
+el detalle: `/panel-resultados/detail?centro_costo=1224`. Enviar el parámetro vacío
+selecciona únicamente las aperturas sin centro; omitirlo conserva el alcance
+completo del grupo. El filtro se combina con cuentas, empresas, dimensiones,
+acumulado y comparación interanual. La búsqueda incluye el código y nombre
+resumido de la obra, y el CSV refleja el nivel adicional.
+
 Dos meses visibles, en orden cronológico: anterior con **Resultado**, y seleccionado con **Resultado, Var. y %** agrupados bajo su período. Importes en millones (M). Var. = resultado actual − resultado anterior; % = Var. / valor absoluto del resultado anterior × 100. Base cero: `—`. El servicio comparte los controles de cobertura del comparativo patrimonial; no considera datos faltantes como cero y bloquea Mayores pendientes.
 
 El selector **Mensual / Acumulado** conserva el modo elegido. En acumulado, cada mes suma los movimientos desde enero de su propio año, sin aperturas: agosto compara enero–agosto con enero–julio. Enero compara enero con enero–diciembre del año anterior. Las variaciones, tarjetas, CSV y detalle usan esos mismos tramos. Se exige cobertura de los meses de cada tramo para las empresas seleccionadas; un faltante muestra valores no disponibles, nunca cero.

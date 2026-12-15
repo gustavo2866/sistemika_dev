@@ -582,8 +582,7 @@ export function AppSidebar() {
                     />
                   ))}
                   <SidebarCustomMenuItem label="Panel Mayor" to="/erp/libro-mayor/panel" icon={LayoutGrid} onClick={handleItemClick} />
-                  <SidebarCustomMenuItem label="Estado patrimonial" to="/erp/estado-patrimonial" icon={LayoutGrid} onClick={handleItemClick} />
-                  <SidebarCustomMenuItem label="Estado Resultado" to="/erp/estado-resultados" icon={LayoutGrid} onClick={handleItemClick} />
+                  <SidebarCustomMenuItem label="ERP Balance" to="/erp/balance" icon={LayoutGrid} onClick={handleItemClick} />
                   <SidebarCustomMenuItem
                     label="Admin"
                     to="/erp/admin"

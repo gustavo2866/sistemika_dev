@@ -85,6 +85,7 @@ const useCatalogoMutationOptions = (resource: string) => {
       void queryClient.invalidateQueries({ queryKey: ["erp-mayor-contable-panel"] });
       void queryClient.invalidateQueries({ queryKey: ["erp-patrimonial-panel"] });
       void queryClient.invalidateQueries({ queryKey: ["erp-resultados-panel"] });
+      void queryClient.invalidateQueries({ queryKey: ["erp-balance-panel"] });
     }
   } };
 };

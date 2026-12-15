@@ -8,10 +8,11 @@ from sqlmodel import select
 from app.db import get_session
 from app.models.erp.cuenta import ErpCuenta
 from app.models.erp.libro_mayor import ErpLibroMayor
+from app.models.erp.libro_diario import ErpLibroDiario
 from app.models.erp.cash_periodo import ErpCashPeriodo
 from app.models.erp.actualizacion import ErpActualizacion, ErpActualizacionPeriodo
 from app.routers.erp_libro_mayor_router import erp_libro_mayor_router
-from app.services.erp_libro_mayor_contable_service import get_patrimonial_panel
+from app.services.erp_libro_mayor_contable_service import get_patrimonial_panel, get_detail
 
 
 @pytest.fixture
@@ -33,6 +34,38 @@ def patrimonial(db_session):
         periodo_anio=2026, periodo_mes=1, saldo_acumulado=999_000_000))
     session.commit()
     return session
+
+
+def test_interanual_balances_use_same_month_without_summing_openings(patrimonial):
+    s = patrimonial
+    s.add(ErpCuenta(nro_cuenta=950, descripcion='Activo interanual', tipo='Activo'))
+    for year, month, balance in [(2025, 2, 100), (2026, 1, 9999), (2026, 2, 300)]:
+        s.add(ErpLibroMayor(empresa_id=1, cuenta_codigo=950, nivel='subcuenta',
+            periodo_anio=year, periodo_mes=month, saldo_acumulado=balance))
+    for year, month, debit in [(2025, 2, 999), (2025, 12, 50), (2026, 2, 150), (2026, 3, 888)]:
+        s.add(ErpLibroDiario(empresa_id=1, cuenta_codigo=950, periodo_anio=year,
+            periodo_mes=month, fecha=date(year, month, 5), debe=debit))
+    s.commit()
+    data = get_patrimonial_panel(s, period='2026-02', company_ids=[1], interanual=True)
+    node = data['total']['children'][0]
+    assert data['periodo_anterior'] == '2025-02'
+    assert [p['periodo'] for p in data['periodos']] == ['2025-02', '2026-02']
+    assert node['saldo_neto'] == 300 and node['saldo_anterior'] == 100
+    assert node['variacion_neta'] == 200 and node['variacion_porcentual'] == 200
+    detail = get_detail(s, period='2026-02', accounts=[950], side='neto', company_ids=[1], interanual=True)
+    assert detail['total'] == 200 and detail['movement_count'] == 2
+    app = FastAPI()
+    app.include_router(erp_libro_mayor_router)
+    app.dependency_overrides[get_session] = lambda: s
+    with TestClient(app) as client:
+        params = dict(periodo='2026-02', empresas=[1], interanual=True)
+        response = client.get('/erp/libro-mayor/panel-patrimonial', params=params)
+        assert response.status_code == 200
+        assert response.json()['total']['children'][0]['variacion_neta'] == 200
+        response = client.get('/erp/libro-mayor/panel-contable/detail',
+            params={**params, 'cuentas': [950], 'columna': 'neto', 'modo': 'movimientos'})
+        assert response.status_code == 200
+        assert response.json()['total'] == 200
 
 
 def test_net_balances_previous_calendar_month_signs_and_percentages(patrimonial):

@@ -10,9 +10,11 @@ export const movementDetailUrl = (target: CashMovementDetailTarget): string => {
   if (target.cuentaCodigo != null) params.set("cuenta_codigo", String(target.cuentaCodigo));
   if (target.importeMode) params.set("importe_mode", target.importeMode);
   if (target.source === "mayor" || target.source === "resultados") {
+    if (target.yearOverYear) params.set("interanual", "true");
     if (target.dimensions) params.set("dimensiones", JSON.stringify(target.dimensions));
     params.set("columna", target.side ?? "debe");
     if (target.source === "resultados") {
+      if (Object.prototype.hasOwnProperty.call(target, "costCenter")) params.set("centro_costo", target.costCenter ?? "");
       params.set("modo", target.comparePrevious ? "variacion" : "mes");
       if (target.accumulated) params.set("acumulado", "true");
     } else if (target.balanceMode) params.set("modo", target.balanceMode);

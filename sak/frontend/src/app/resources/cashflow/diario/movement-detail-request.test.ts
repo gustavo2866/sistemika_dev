@@ -31,6 +31,26 @@ test("detalle del Mayor conserva saldo y movimientos", () => {
   }
 });
 
+test("comparacion interanual llega al detalle de ambos estados", () => {
+  for (const source of ["mayor", "resultados"] as const) {
+    const url = new URL(movementDetailUrl({ ...target, source,
+      yearOverYear: true, comparePrevious: true, accumulated: source === "resultados" }), "https://example.test");
+    assert.equal(url.searchParams.get("interanual"), "true");
+    assert.equal(url.searchParams.get("modo"), source === "resultados" ? "variacion" : "movimientos");
+    assert.equal(url.searchParams.get("acumulado"), source === "resultados" ? "true" : null);
+  }
+});
+
+test("detalle por obra filtra el centro, incluyendo el grupo sin centro", () => {
+  for (const costCenter of ["1224", null]) {
+    const url = new URL(movementDetailUrl({ ...target, costCenter }), "https://example.test");
+    assert.equal(url.searchParams.get("centro_costo"), costCenter ?? "");
+    assert.equal(url.searchParams.has("dimensiones"), false);
+  }
+  const unfiltered = new URL(movementDetailUrl(target), "https://example.test");
+  assert.equal(unfiltered.searchParams.has("centro_costo"), false);
+});
+
 test("detalle de subcuenta y Cash conservan sus filtros", () => {
   const dimensions = { tipo_subcuenta: "1", nro_subcuenta: null, centro_costo: "20" };
   const url = new URL(movementDetailUrl({ ...target, dimensions }), "https://example.test");
