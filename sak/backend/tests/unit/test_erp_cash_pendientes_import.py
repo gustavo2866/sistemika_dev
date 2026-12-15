@@ -21,6 +21,24 @@ HEADER = (
 NEW_HEADER = HEADER.replace("NROCTA;DESCRIP", "NROCTA;CCOSTO;DESCRIP")
 
 
+@pytest.mark.parametrize("trailing_columns", [0, 1, 2])
+@pytest.mark.parametrize("with_cost_center", [False, True])
+def test_parse_accepts_trailing_empty_columns(trailing_columns, with_cost_center):
+    header = (NEW_HEADER if with_cost_center else HEADER).rstrip(";\n")
+    prefix = "90;PrTer;0;20070419;4;479;Persona;19/04/2007;19/04/2007;11263;0;1362;"
+    if with_cost_center:
+        prefix += "9;"
+    suffix = ";" * trailing_columns + "\n"
+    content = (header + suffix + prefix + "Texto; adicional" + suffix).encode("cp1252")
+
+    row = parse_cash_pendientes_csv(content)[0]
+
+    assert row["is_valid"] is True
+    assert row["descrip_raw"] == "Texto; adicional"
+    assert row["ccosto_raw"] == ("9" if with_cost_center else None)
+    assert row["nrocta_raw"] == "1362"
+
+
 @pytest.mark.parametrize("cost_center", ["9", "", "001"])
 @pytest.mark.parametrize("encoding", ["cp1252", "utf-8-sig"])
 def test_new_format_preserves_optional_cost_center_and_description(cost_center, encoding):

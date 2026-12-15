@@ -29,6 +29,8 @@ La pantalla muestra el período operativo vigente. **Reabrir períodos** abre un
 
 ### API
 
+Los CSV de pendientes admiten el formato con `CCOSTO` y el anterior sin esa columna. Las columnas vacías al final de la cabecera (por ejemplo, `DESCRIP;;` en Batia) se ignoran junto con sus campos vacíos al final de cada fila; los puntos y coma internos de `DESCRIP` se conservan.
+
 | Ruta bajo `/erp/sincronizaciones` | Uso |
 |---|---|
 | `GET /archivos` | Consulta los objetos actuales de las empresas 1, 2 y 5 y sus fechas de carga, sin descargar contenido |

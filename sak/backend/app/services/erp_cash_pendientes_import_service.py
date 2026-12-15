@@ -58,9 +58,13 @@ def _decode_csv(content: bytes) -> str:
     raise ValueError("El archivo no utiliza una codificación CSV soportada")
 
 
-def _normalize_row(row: list[str], column_count: int) -> list[str]:
+def _normalize_row(
+    row: list[str], column_count: int, trailing_empty_columns: int = 1
+) -> list[str]:
     values = list(row)
-    if len(values) > column_count and values[-1] == "":
+    for _ in range(trailing_empty_columns):
+        if len(values) <= column_count or values[-1].strip():
+            break
         values.pop()
 
     # Los reportes del ERP no escapan los ';' incluidos en DESCRIP. Las
@@ -78,8 +82,10 @@ def parse_cash_pendientes_csv(content: bytes) -> list[dict[str, object]]:
     reader = csv.reader(StringIO(_decode_csv(content), newline=""), delimiter=";")
     try:
         headers = [value.strip() for value in next(reader)]
-        if headers and headers[-1] == "":
+        trailing_empty_columns = 0
+        while headers and headers[-1] == "":
             headers.pop()
+            trailing_empty_columns += 1
     except StopIteration as exc:
         raise ValueError("El archivo CSV está vacío") from exc
 
@@ -95,7 +101,9 @@ def parse_cash_pendientes_csv(content: bytes) -> list[dict[str, object]]:
         if not raw_values or not any(value.strip() for value in raw_values):
             continue
 
-        values = _normalize_row(raw_values, len(headers))
+        values = _normalize_row(
+            raw_values, len(headers), max(1, trailing_empty_columns)
+        )
         errors: list[str] = []
         if len(values) < len(headers):
             errors.append(
