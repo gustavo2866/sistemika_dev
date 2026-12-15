@@ -4,6 +4,23 @@ Estado: implementado en backend y frontend; migración `b873fe921c40` aplicada e
 
 ## Operación implementada
 
+### Importación manual de presupuesto Excel en períodos cerrados
+
+`POST /erp/presupuestos/panel/import` permite importar el presupuesto planificado
+aunque el período esté CERRADO. En ese caso actualiza ingresos, egresos y cantidad
+de empleados sin borrar registros ni cambiar el estado del período. Las cuentas
+omitidas o con valores vacíos quedan sin presupuesto planificado, conservando sus
+reales e identificadores. Las cuentas nuevas con presupuesto se insertan con
+reales en cero; las columnas de reales del Excel no reemplazan los reales cerrados.
+No ejecuta el recálculo mensual de reales en este caso. Se conserva la exclusión
+con sincronizaciones ERP pendientes y el bloqueo del período durante la escritura.
+Los períodos ABIERTO y EN_CIERRE mantienen el procesamiento anterior.
+
+Esta excepción no desactiva los triggers de protección ni permite borrar libros o
+reales de períodos cerrados. Para esas operaciones sigue correspondiendo reabrir.
+
+### Sincronización y cierre
+
 Al cerrar el mes operativo, el siguiente pasa a EN_CIERRE si ya tiene ambos libros sincronizados y es anterior al mes calendario actual en Argentina. Si es el mes actual o no está sincronizado, conserva ABIERTO. El cambio se confirma junto con Cash y el cierre; un fallo revierte ambos estados. Solo un período queda EN_CIERRE. El detalle por cuenta del panel muestra los saldos reales disponibles incluso en un mes ABIERTO; los meses exclusivamente proyectados conservan el guion.
 
 La pantalla agrupa documentos por empresa y ejecución. El selector **Completa / Solo pendientes / Cerrar** está junto al título «Ejecutar». Período y cotización se presentan dentro de un box, con «Sincronizar» a su lado. Completa es el valor inicial. Cerrar ejecuta una sincronización completa con cierre al finalizar correctamente.

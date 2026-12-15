@@ -20,11 +20,13 @@ from app.db import get_session
 from app.models.constructora.proyectos_conceptos import ProyectosConceptos
 from app.models.erp.cuenta import ErpCuenta
 from app.models.erp.cuenta_catalogos import ErpRubroContable, ErpSubrubroContable
+from app.models.erp.cash_periodo import ErpCashPeriodo
 from app.models.erp.libro_diario import ErpLibroDiario
 from app.models.erp.libro_diario_sync import get_dest_url, sync_real_presupuestos
 from app.models.erp.presupuesto import ErpPresupuesto
 from app.models.erp.rubro import ErpRubro
 from app.models.proyecto import Proyecto
+from app.services.erp_sync_guard import protect_sync
 
 HONORARIOS_PROYECTO_CUENTA = "5.01.01.001"
 
@@ -1217,6 +1219,16 @@ async def import_erp_presupuesto_panel_project(
         return result
 
     period_date = date(anio, mes, 1)
+    try:
+        protect_sync(session, lock=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    cash_period = session.exec(
+        select(ErpCashPeriodo)
+        .where(ErpCashPeriodo.fecha_periodo == period_date)
+        .where(ErpCashPeriodo.deleted_at.is_(None))
+        .with_for_update()
+    ).first()
     existing_rows = session.exec(
         select(ErpPresupuesto)
         .where(ErpPresupuesto.deleted_at.is_(None))
@@ -1224,6 +1236,38 @@ async def import_erp_presupuesto_panel_project(
         .where(extract("year", ErpPresupuesto.fecha) == anio)
         .where(extract("month", ErpPresupuesto.fecha) == mes)
     ).all()
+    if cash_period is not None and cash_period.estado == "CERRADO":
+        # Un presupuesto cerrado puede editarse sin eliminar registros ni
+        # recalcular los reales contables que quedaron confirmados al cerrar.
+        pending = {int(row["erp_cuenta_id"]): row for row in imported_rows}
+        updated_count = 0
+        for presupuesto in existing_rows:
+            row = pending.pop(presupuesto.erp_cuenta_id, None)
+            values = {
+                "egreso": row["egresos"] if row else Decimal(0),
+                "ingres": row["ingresos"] if row else Decimal(0),
+                "obreros_cantidad": row["empleados"] if row else Decimal(0),
+                "obreros_costo": Decimal(0),
+            }
+            if any(getattr(presupuesto, field) != value for field, value in values.items()):
+                for field, value in values.items():
+                    setattr(presupuesto, field, value)
+                presupuesto.version += 1
+                session.add(presupuesto)
+                updated_count += 1
+        created_count = 0
+        for account_id, row in pending.items():
+            if not any(row[field] != 0 for field in ("egresos", "ingresos", "empleados")):
+                continue
+            session.add(ErpPresupuesto(
+                fecha=period_date, proyecto_id=proyecto_id, erp_cuenta_id=account_id,
+                egreso=row["egresos"], ingres=row["ingresos"], obreros_cantidad=row["empleados"],
+            ))
+            created_count += 1
+        session.commit()
+        return {**result, "processed": True, "deleted_rows": 0,
+                "updated_rows": updated_count, "created_rows": created_count,
+                "reales_conservados": True}
     for presupuesto in existing_rows:
         session.delete(presupuesto)
 
