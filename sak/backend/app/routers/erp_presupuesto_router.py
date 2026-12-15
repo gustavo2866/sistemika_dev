@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill, Protection
 from pydantic import BaseModel, Field
-from sqlalchemy import String, and_, cast, extract, func
+from sqlalchemy import String, and_, cast, extract, func, or_
 from sqlmodel import Session, select
 
 from app.core.router import create_generic_router
@@ -19,6 +19,7 @@ from app.core.nested_crud import NestedCRUD
 from app.db import get_session
 from app.models.constructora.proyectos_conceptos import ProyectosConceptos
 from app.models.erp.cuenta import ErpCuenta
+from app.models.erp.cuenta_catalogos import ErpRubroContable, ErpSubrubroContable
 from app.models.erp.libro_diario import ErpLibroDiario
 from app.models.erp.libro_diario_sync import get_dest_url, sync_real_presupuestos
 from app.models.erp.presupuesto import ErpPresupuesto
@@ -659,7 +660,7 @@ def export_erp_presupuesto_panel_project(
     proyecto_id: int = Query(..., description="Proyecto a exportar"),
     session: Session = Depends(get_session),
 ):
-    """Exporta el presupuesto de un proyecto y periodo a Excel."""
+    """Exporta cuentas activas del subrubro OBRAS y registros del proyecto y mes."""
     try:
         anio, mes = _parse_month_key(periodo)
     except ValueError as exc:
@@ -695,7 +696,27 @@ def export_erp_presupuesto_panel_project(
             ),
         )
         .where(ErpCuenta.deleted_at.is_(None))
-        .where(ErpRubro.deleted_at.is_(None))
+        .where(
+            or_(
+                and_(
+                    ErpCuenta.activo.is_(True),
+                    ErpCuenta.subrubro_contable_id.in_(
+                        select(ErpSubrubroContable.id)
+                        .join(
+                            ErpRubroContable,
+                            ErpRubroContable.id == ErpSubrubroContable.rubro_contable_id,
+                        )
+                        .where(ErpSubrubroContable.nombre == "01 - OBRAS")
+                        .where(ErpRubroContable.nombre == "01 - RESULTADO ACTIVIDADES")
+                        .where(ErpSubrubroContable.deleted_at.is_(None))
+                        .where(ErpRubroContable.deleted_at.is_(None))
+                    ),
+                ),
+                # El join ya limita los registros vigentes al proyecto y mes.
+                # Conservarlos incluso en cero, sin rubro o con cuenta inactiva.
+                ErpPresupuesto.id.is_not(None),
+            )
+        )
         .group_by(
             ErpRubro.id,
             ErpRubro.nombre,
