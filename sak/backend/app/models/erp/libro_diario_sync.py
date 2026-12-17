@@ -326,10 +326,12 @@ WITH movimientos AS (
     JOIN public.erp_cuentas c
         ON c.deleted_at IS NULL
         AND c.nro_cuenta = ld.cuenta_codigo
+        AND c.tipo = 'Resultado'
     LEFT JOIN public.erp_rubros r
         ON r.id = c.rubro_id
     WHERE ld.deleted_at IS NULL
         AND ld.es_obra = true
+        AND ld.empresa_id IN (1, 2, 5)
         AND ld.periodo_anio = %s
         AND ld.periodo_mes = %s
     GROUP BY p.id, c.id
@@ -405,7 +407,9 @@ def sync_real_presupuestos(
             UPDATE public.erp_presupuestos p
             SET
                 real_ingreso = CASE
-                    WHEN lower(COALESCE(r.nombre, '')) = 'ingresos' THEN 0
+                    WHEN c.tipo IS DISTINCT FROM 'Resultado'
+                        OR c.deleted_at IS NOT NULL
+                        OR lower(COALESCE(r.nombre, '')) = 'ingresos' THEN 0
                     ELSE p.real_ingreso
                 END,
                 real_egreso = 0,

@@ -60,9 +60,9 @@ def configured(db_session, monkeypatch, tmp_path):
     s.add_all([rubro, contable]); s.flush()
     sub = ErpSubrubroContable(nombre='01 - OBRAS', rubro_contable_id=contable.id)
     s.add(sub); s.flush()
-    s.add_all([ErpCuenta(nro_cuenta=1, descripcion='Banco', cod_cuenta='1.01.01.001'),
+    s.add_all([ErpCuenta(nro_cuenta=1, descripcion='Banco', cod_cuenta='1.01.01.001', tipo='Activo'),
         ErpCuenta(nro_cuenta=4100, descripcion='Ingreso', cod_cuenta='4.01.01.001',
-                   rubro_id=rubro.id, rubro_contable_id=contable.id, subrubro_contable_id=sub.id),
+                   rubro_id=rubro.id, rubro_contable_id=contable.id, subrubro_contable_id=sub.id, tipo='Resultado'),
         Proyecto(nombre='Obra', centro_costo=100, responsable_id=1),
         ErpCashPeriodo(fecha_periodo=date(2026, 11, 1), estado='EN_CIERRE'),
         ErpCashPeriodo(fecha_periodo=date(2026, 12, 1), estado='ABIERTO'),

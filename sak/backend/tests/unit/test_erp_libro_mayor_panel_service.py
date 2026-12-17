@@ -18,9 +18,10 @@ from app.routers.erp_presupuesto_router import (
 from app.services.erp_libro_mayor_panel_service import get_libro_mayor_reales_panel
 
 
-def test_panels_keep_amounts_of_accounts_without_operational_rubro(db_session):
+@pytest.mark.parametrize('tipo', ['Resultado', 'Activo', 'Pasivo', 'Patrimonio', None])
+def test_panels_keep_amounts_of_accounts_without_operational_rubro(db_session, tipo):
     user = User(nombre="Pendientes", email="pendientes@panel.test")
-    account = ErpCuenta(nro_cuenta=5999, descripcion="Cuenta pendiente", cod_cuenta="5.99")
+    account = ErpCuenta(nro_cuenta=5999, descripcion="Cuenta pendiente", cod_cuenta="5.99", tipo=tipo)
     db_session.add_all([user, account])
     db_session.flush()
     project = Proyecto(nombre="Obra pendiente", estado="02-ejecucion", centro_costo=999, responsable_id=user.id)
@@ -41,7 +42,11 @@ def test_panels_keep_amounts_of_accounts_without_operational_rubro(db_session):
         incluir_trabajos_terceros=True, session=db_session)["rows"][0]
     assert budget["months"]["2024-01"]["egresos"] == 100
     assert budget["rubros"][0]["rubro_nombre"] == "Pendiente de clasificación"
-    historical = get_libro_mayor_reales_panel(db_session, anio_desde=2024, anio_hasta=2024)["rows"][0]
+    historical_rows = get_libro_mayor_reales_panel(db_session, anio_desde=2024, anio_hasta=2024)["rows"]
+    if tipo != 'Resultado':
+        assert historical_rows == []  # El plan se conserva; las cuentas patrimoniales no son resultado.
+        return
+    historical = historical_rows[0]
     assert historical["total"]["historico"] == -100
     assert historical["rubros"][0]["rubro_nombre"] == "Pendiente de clasificación"
 
@@ -74,6 +79,7 @@ def test_panel_filtra_terceros_por_concepto_y_recalcula_totales(
             rubro_id=rubro.id, nro_cuenta=5300 + index,
             cod_cuenta=f"5.03.{index}", descripcion=f"Cuenta {index}",
             proyectos_concepto_id=concept_id,
+            tipo='Resultado',
         )
         db_session.add(account)
         db_session.flush()
@@ -151,12 +157,14 @@ def test_panel_reales_agrupa_historico_y_actual_por_anio(db_session):
         nro_cuenta=5101,
         cod_cuenta="5.01",
         descripcion="Materiales",
+        tipo='Resultado',
     )
     income_account = ErpCuenta(
         rubro_id=income_rubro.id,
         nro_cuenta=4101,
         cod_cuenta="4.01",
         descripcion="Ingresos",
+        tipo='Resultado',
     )
     db_session.add(project)
     db_session.add(account)

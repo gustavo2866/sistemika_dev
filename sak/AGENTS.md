@@ -44,6 +44,7 @@ Instrucciones para agentes automatizados que trabajen en este repo.
 - Evitar crear componentes nuevos si ya existe uno reutilizable.
 
 ## Sincronizacion ERP
+- Los reales contables de presupuesto incluyen solo cuentas vigentes de tipo Resultado imputadas al proyecto (empresas 1, 2 y 5), sin limitarse al subrubro Obras. Excluir Activo/Pasivo/Patrimonio y conservar planificados e ingresos manuales de gestion de cuentas Resultado.
 - Contrato vigente: `doc/03-devs/sincronizacion_erp_desde_libros_locales.md`.
 - Cargar CSV y ejecutar la sincronizacion son acciones independientes. Los nuevos CSV se guardan en el bucket GCP existente con nombres fijos por empresa; no agregar binarios a `erp_sync_archivos`, que conserva solo compatibilidad historica.
 - Diario y pendientes se suben por separado desde la fila de cada empresa. Sin checkbox de inclusion: la pantalla importa los pendientes disponibles en GCP; la API conserva compatibilidad con seleccion explicita. Solo pendientes usa libros locales vigentes y reconstruye Cash; no reprocesa libros/ICC/presupuesto ni cierra periodos. La cotizacion es obligatoria: periodo seleccionado o ultimo anterior con valor; se confirma junto con Cash. Mantener seguimiento, exclusion y reintento.

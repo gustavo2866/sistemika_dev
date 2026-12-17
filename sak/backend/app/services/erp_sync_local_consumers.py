@@ -42,7 +42,7 @@ def classify_books(session, start, end):
 
 
 def update_budget(session, month):
-    """Mismas reglas de reales: ingreso contable negativo; conservar ingreso manual."""
+    """Reales solo de cuentas Resultado; conservar ingreso manual de gestion."""
     accounts = {a.nro_cuenta: a for a in session.exec(select(ErpCuenta).where(ErpCuenta.deleted_at.is_(None)))}
     income = {r.id for r in session.exec(select(ErpRubro)) if (r.nombre or '').strip().lower() == 'ingresos'}
     projects = defaultdict(list)
@@ -55,7 +55,7 @@ def update_budget(session, month):
             ErpLibroDiario.periodo_mes == month.month, ErpLibroDiario.es_obra == True,
             ErpLibroDiario.deleted_at.is_(None))):
         account = accounts.get(row.cuenta_codigo)
-        if account is None:
+        if account is None or account.tipo != 'Resultado':
             continue
         for project_id in projects.get(texto(row.centro_costo), []):
             amounts = totals[(project_id, account.id)]
@@ -64,13 +64,16 @@ def update_budget(session, month):
             else:
                 amounts[1] += row.debe + row.haber
     income_accounts = {a.id for a in accounts.values() if a.rubro_id in income}
+    result_accounts = {a.id for a in accounts.values() if a.tipo == 'Resultado'}
     existing = session.exec(select(ErpPresupuesto).where(ErpPresupuesto.fecha >= month,
         ErpPresupuesto.fecha < siguiente(month), ErpPresupuesto.deleted_at.is_(None))).all()
     found, updated = set(), 0
     for row in existing:
         key = row.proyecto_id, row.erp_cuenta_id
         amounts = totals.get(key, (Decimal(0), Decimal(0)))
-        if row.erp_cuenta_id in income_accounts:
+        if row.erp_cuenta_id not in result_accounts:
+            row.real_ingreso = Decimal(0)
+        elif row.erp_cuenta_id in income_accounts:
             row.real_ingreso = amounts[0]
         row.real_egreso = amounts[1]
         row.version += 1

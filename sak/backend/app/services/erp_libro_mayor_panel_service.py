@@ -183,6 +183,8 @@ def get_libro_mayor_reales_panel(
         .where(
             ErpLibroMayor.deleted_at.is_(None),
             ErpLibroMayor.es_obra.is_(True),
+            ErpLibroMayor.empresa_id.in_((1, 2, 5)),
+            ErpCuenta.tipo == 'Resultado',
             ErpLibroMayor.periodo_anio >= anio_desde,
             ErpLibroMayor.periodo_anio <= end_year,
             func.lower(ErpLibroMayor.nivel) == "subcuenta",
