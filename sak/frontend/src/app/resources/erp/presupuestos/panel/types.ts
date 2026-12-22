@@ -110,6 +110,7 @@ export type BudgetIncomeRequest = MovimientoContext & {
 export type BudgetIncomeRow = {
   presupuesto_id: number | null;
   cuenta_id: number;
+  ingreso_real_editable: boolean;
   rubro_nombre: string;
   cuenta_label: string;
   obreros: number;

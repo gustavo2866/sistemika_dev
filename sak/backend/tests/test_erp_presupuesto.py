@@ -16,6 +16,7 @@ from app.routers.erp_presupuesto_router import (
     _iter_month_range,
     EXPECTED_PRESUPUESTO_IMPORT_HEADERS,
     HONORARIOS_PROYECTO_CUENTA,
+    HONORARIOS_INGRESO_CUENTA,
     distribute_presupuesto_conceptos_to_erp_rows,
     distribute_presupuesto_ingresos_to_erp_rows,
     erp_presupuesto_router,
@@ -196,6 +197,7 @@ def test_erp_presupuesto_export_filters_accounts_and_preserves_existing_records(
             assert len(rows) == (2 if expected else 1)
             if expected:
                 assert rows[1][3] == f"{codigo} - Cuenta"
+                assert workbook.active["H2"].protection.locked is (codigo == HONORARIOS_PROYECTO_CUENTA)
                 assert rows[1][5] == (50 if registro == "presupuesto" else 0)
                 assert rows[1][8] == (100 if registro == "real" else 0)
     finally:
@@ -228,55 +230,36 @@ def test_erp_presupuesto_panel_can_toggle_honorarios_account(
     assert result["rows"] == []
 
 
-def test_erp_presupuesto_panel_excludes_gestion_and_keeps_its_income_adjustment():
+@pytest.mark.parametrize("incluir_gestion", [True, False])
+def test_erp_presupuesto_panel_gestion_excludes_both_accounts(incluir_gestion):
     session = MagicMock()
-    common = {
-        "proyecto_id": 1,
-        "proyecto_nombre": "Proyecto de prueba",
-        "year": 2026,
-        "month": 9,
-        "ingresos": Decimal("0"),
-        "egresos": Decimal("0"),
-        "real_egresos": Decimal("0"),
-        "empleados": Decimal("0"),
-        "presupuesto_id": 1,
-        "record_count": 1,
-    }
+    common = dict(proyecto_id=1, proyecto_nombre="Proyecto", year=2026, month=9,
+                  ingresos=Decimal(0), egresos=Decimal(0), empleados=Decimal(0),
+                  presupuesto_id=1, record_count=1)
     session.exec.return_value.all.return_value = [
-        SimpleNamespace(
-            **common,
-            rubro_id=10,
-            rubro_nombre="Trab Prelim",
-            cuenta_id=100,
-            cuenta_codigo=HONORARIOS_PROYECTO_CUENTA,
-            cuenta_nombre="Gestion",
-            cuenta_orden=1,
-            real_ingresos=Decimal("20000000"),
-        ),
-        SimpleNamespace(
-            **common,
-            rubro_id=20,
-            rubro_nombre="Ingresos",
-            cuenta_id=200,
-            cuenta_codigo="4.01.01.001",
-            cuenta_nombre="Ingresos contables",
-            cuenta_orden=2,
-            real_ingresos=Decimal("272296531"),
-        ),
+        SimpleNamespace(**common, rubro_id=10, rubro_nombre="Trab Prelim", cuenta_id=100,
+                        cuenta_codigo=HONORARIOS_PROYECTO_CUENTA, cuenta_nombre="Gestion",
+                        cuenta_orden=1, real_ingresos=Decimal(0), real_egresos=Decimal(300)),
+        SimpleNamespace(**common, rubro_id=20, rubro_nombre="Ingresos", cuenta_id=200,
+                        cuenta_codigo=HONORARIOS_INGRESO_CUENTA, cuenta_nombre="Direccion",
+                        cuenta_orden=2, real_ingresos=Decimal(5000), real_egresos=Decimal(0)),
+        SimpleNamespace(**common, rubro_id=20, rubro_nombre="Ingresos", cuenta_id=201,
+                        cuenta_codigo="4.01.01.001", cuenta_nombre="Otros ingresos",
+                        cuenta_orden=3, real_ingresos=Decimal(7000), real_egresos=Decimal(0)),
     ]
-
     result = get_erp_presupuesto_panel(
-        fecha_desde=date(2026, 9, 1),
-        fecha_hasta=date(2026, 9, 30),
-        estado="all",
-        proyecto_id=None,
-        incluir_honorarios=False,
-        session=session,
+        fecha_desde=date(2026, 9, 1), fecha_hasta=date(2026, 9, 30), estado="all",
+        proyecto_id=None, incluir_honorarios=incluir_gestion,
+        incluir_trabajos_terceros=True, session=session,
     )
-
     project = result["rows"][0]
-    assert project["gestion_real_ingresos"]["2026-09"] == 20000000.0
-    assert [rubro["rubro_nombre"] for rubro in project["rubros"]] == ["Ingresos"]
+    codes = {c["cuenta_codigo"] for r in project["rubros"] for c in r["cuentas"]}
+    assert (HONORARIOS_PROYECTO_CUENTA in codes) is incluir_gestion
+    assert (HONORARIOS_INGRESO_CUENTA in codes) is incluir_gestion
+    assert "4.01.01.001" in codes
+    assert project["months"]["2026-09"]["real_egresos"] == (300 if incluir_gestion else 0)
+    income = next(r for r in project["rubros"] if r["rubro_nombre"] == "Ingresos")
+    assert income["months"]["2026-09"]["real_ingresos"] == (12000 if incluir_gestion else 7000)
 
 
 def _presupuesto_import_file(

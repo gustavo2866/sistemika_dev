@@ -3,7 +3,7 @@
 import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { required, useRecordContext } from "ra-core";
+import { required, useGetOne, useRecordContext } from "ra-core";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowDownToLine, BarChart3, DollarSign, Eye } from "lucide-react";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 import {
   ERP_PRESUPUESTO_DEFAULT,
+  GESTION_EGRESO_CUENTA,
   erpPresupuestoSchema,
   type ErpPresupuesto,
   type ErpPresupuestoFormValues,
@@ -284,13 +285,22 @@ const PresupuestoCabeceraFields = () => {
 
 const IngresosFields = () => {
   const record = useRecordContext<ErpPresupuesto>();
-  const { control } = useFormContext<ErpPresupuestoFormValues>();
-  const [ingres, realIngreso] = useWatch({
+  const { control, setValue } = useFormContext<ErpPresupuestoFormValues>();
+  const [ingres, realIngreso, cuentaId] = useWatch({
     control,
-    name: ["ingres", "real_ingreso"],
+    name: ["ingres", "real_ingreso", "erp_cuenta_id"],
   });
+  const { data: selectedCuenta, isPending: cuentaPending } = useGetOne<ErpCuenta & { id: number }>(
+    "erp/cuentas", { id: cuentaId }, { enabled: Boolean(cuentaId) },
+  );
+  const cuenta = selectedCuenta ?? (Number(record?.erp_cuenta_id) === Number(cuentaId) ? record?.erp_cuenta : undefined);
   const isIngresoRubro =
-    normalizeRubroName(record?.erp_cuenta?.rubro?.nombre) === "ingresos";
+    normalizeRubroName(cuenta?.rubro?.nombre) === "ingresos";
+  useEffect(() => {
+    if (cuenta?.cod_cuenta === GESTION_EGRESO_CUENTA && Number(realIngreso ?? 0) !== 0) {
+      setValue("real_ingreso", 0, { shouldDirty: true });
+    }
+  }, [cuenta?.cod_cuenta, realIngreso, setValue]);
   const variation = getVariationPercent(Number(realIngreso ?? 0), Number(ingres ?? 0));
   const variationAmount = Number(realIngreso ?? 0) - Number(ingres ?? 0);
 
@@ -301,7 +311,7 @@ const IngresosFields = () => {
         label="Real"
         min={0}
         step="0.01"
-        disabled={isIngresoRubro}
+        disabled={!cuentaId || cuentaPending || isIngresoRubro || cuenta?.cod_cuenta === GESTION_EGRESO_CUENTA}
         format={formatMoneyInput}
         parse={parseMoneyInput}
         widthClass={METRIC_FIELD_WIDTH_CLASS}

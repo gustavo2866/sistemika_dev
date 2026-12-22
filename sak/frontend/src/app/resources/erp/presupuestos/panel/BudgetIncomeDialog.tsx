@@ -194,6 +194,7 @@ export const BudgetIncomeDialog = ({
           field,
           value: parsed,
           valid:
+            (field !== "ingreso_real" || row.ingreso_real_editable) &&
             Number.isFinite(parsed) &&
             (field === "ingreso_presupuesto" || parsed >= 0) &&
             (!requiresRecord || row.presupuesto_id !== null),
@@ -266,7 +267,8 @@ export const BudgetIncomeDialog = ({
     className?: string,
   ) => {
     const key = getEditableKey(row, field);
-    const canEdit = isOpenPeriod && (field === "ingreso_real" || row.presupuesto_id !== null);
+    const canEdit = isOpenPeriod && (field === "ingreso_real"
+      ? row.ingreso_real_editable : row.presupuesto_id !== null);
     const rawValue = drafts[key] ?? String(getEditableValue(row, field));
     const numericValue = Number(String(rawValue).replace(",", "."));
 
@@ -556,7 +558,7 @@ export const BudgetIncomeDialog = ({
                       <td className="px-0.5 py-1 text-center">
                         <button
                           type="button"
-                          disabled={isSaving || !isOpenPeriod}
+                          disabled={isSaving || !isOpenPeriod || !row.ingreso_real_editable}
                           className="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground opacity-45 transition-colors hover:bg-sky-50 hover:text-sky-700 hover:opacity-100 disabled:cursor-default disabled:opacity-20 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
                           title="Copiar presupuesto a real"
                           aria-label="Copiar presupuesto a real"

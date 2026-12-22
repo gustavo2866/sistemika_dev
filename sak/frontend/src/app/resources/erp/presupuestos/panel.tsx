@@ -98,21 +98,8 @@ const PROJECT_ESTADO_FILTER_CHOICES = [
   ...PROYECTO_ESTADO_CHOICES,
 ];
 
-const getContableRealIngresos = (
-  project: PanelProject,
-  month: string,
-  includeGestion: boolean,
-) => {
-  const incomeRubro = project.rubros.find(isHiddenRubro);
-  const contableRealIngresos = Number(
-    incomeRubro?.months[month]?.real_ingresos ?? 0,
-  );
-  const gestionRealIngresos = Number(
-    project.gestion_real_ingresos?.[month] ?? 0,
-  );
-
-  return contableRealIngresos - (includeGestion ? 0 : gestionRealIngresos);
-};
+const getContableRealIngresos = (project: PanelProject, month: string) =>
+  Number(project.rubros.find(isHiddenRubro)?.months[month]?.real_ingresos ?? 0);
 
 type HeaderFilterChoice = {
   id: string | number;
@@ -456,7 +443,6 @@ const AnnualBudgetTable = ({
   isLoading,
   isError,
   incomeRealMode,
-  includeHonorarios,
   expandedProjects,
   expandedRubros,
   closedMonths,
@@ -471,7 +457,6 @@ const AnnualBudgetTable = ({
   isLoading: boolean;
   isError: boolean;
   incomeRealMode: IncomeRealMode;
-  includeHonorarios: boolean;
   expandedProjects: Set<number>;
   expandedRubros: Set<string>;
   closedMonths: ReadonlySet<string>;
@@ -484,7 +469,7 @@ const AnnualBudgetTable = ({
   const projectRealIncome = (project: PanelProject) =>
     (month: string, values: MonthValues) =>
       incomeRealMode === "contab"
-        ? getContableRealIngresos(project, month, includeHonorarios)
+        ? getContableRealIngresos(project, month)
         : Number(values.real_ingresos ?? 0);
   const detailRealIncome = (isContableIncomeSource: boolean) =>
     (_month: string, values: MonthValues) =>
@@ -736,6 +721,7 @@ const MonthlyComparisonCell = ({
   budgetLabel = "Presup.",
   showVariation = true,
   emphasized = true,
+  onRealClick,
 }: {
   real: number;
   budget: number;
@@ -747,6 +733,7 @@ const MonthlyComparisonCell = ({
   budgetLabel?: string;
   showVariation?: boolean;
   emphasized?: boolean;
+  onRealClick?: () => void;
   margins?: {
     realIncome: number | null;
     realCost: number | null;
@@ -773,7 +760,19 @@ const MonthlyComparisonCell = ({
       <span className={cn("text-left font-medium text-muted-foreground", emphasized ? "text-[8px]" : "text-[7px]")}>Real</span>
       <span className={cn("min-w-0 truncate", getNegativeOnlyColorClass(real),
         emphasized ? "text-[10px] font-semibold tabular-nums" : "text-[8px] font-medium",
-        !emphasized && real >= 0 && "text-muted-foreground")}>{formatAnnualMillions(real, false)}</span>
+        !emphasized && real >= 0 && "text-muted-foreground")}>
+        {onRealClick ? (
+          <button
+            type="button"
+            className="w-full truncate text-right underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={onRealClick}
+            aria-label={`Consultar movimientos reales de ${title.toLowerCase()}`}
+            title="Consultar movimientos reales"
+          >
+            {formatAnnualMillions(real, false)}
+          </button>
+        ) : formatAnnualMillions(real, false)}
+      </span>
       {margins && <>
         <MarginPercentValue label="V" value={margins.realIncome} title="Margen real sobre ventas" subdued={!emphasized} />
         <MarginPercentValue label="C" value={margins.realCost} title="Margen real sobre costo" subdued={!emphasized} />
@@ -1158,6 +1157,12 @@ const PresupuestoPanelRow = ({
               variation={variacionEgresos}
               title="Egresos"
               compact={compact}
+              onRealClick={onRealClick ? () => onRealClick({
+                ...movimientoContext,
+                month,
+                concepto: "egreso",
+                conceptoLabel: "Egresos",
+              }) : undefined}
             >
               {isEditingEgresos ? (
                 <input
@@ -1629,7 +1634,7 @@ export const ErpPresupuestoPanel = () => {
             const values = project.months[month] ?? getEmptyMonthValues();
             const realIngresos =
               incomeRealMode === "contab"
-                ? getContableRealIngresos(project, month, includeHonorarios)
+                ? getContableRealIngresos(project, month)
                 : Number(values.real_ingresos ?? 0);
             return {
               ingresos: total.ingresos + Number(values.ingresos ?? 0),
@@ -1645,7 +1650,7 @@ export const ErpPresupuestoPanel = () => {
         );
         return acc;
       }, {}),
-    [includeHonorarios, incomeRealMode, months, rows],
+    [incomeRealMode, months, rows],
   );
   const panelKpis = useMemo(
     () =>
@@ -1966,13 +1971,13 @@ export const ErpPresupuestoPanel = () => {
               {viewMode !== "historical" && <><label
                 htmlFor="incluir-honorarios-proyecto"
                 className="flex h-9 cursor-pointer items-center gap-2 rounded-md px-1 text-xs font-medium text-muted-foreground"
-                title={`Incluir o excluir la cuenta ${HONORARIOS_PROYECTO_CUENTA} de todos los totales del panel`}
+                title={`Incluir o excluir las cuentas 4.01.02.002 y ${HONORARIOS_PROYECTO_CUENTA} de todos los totales del panel`}
               >
                 <Switch
                   id="incluir-honorarios-proyecto"
                   checked={includeHonorarios}
                   onCheckedChange={setIncludeHonorarios}
-                  aria-label={`Incluir cuenta ${HONORARIOS_PROYECTO_CUENTA}`}
+                  aria-label="Incluir cuentas de gestión 4.01.02.002 y 5.01.01.001"
                 />
                 <span>Gestión</span>
               </label>
@@ -2064,7 +2069,6 @@ export const ErpPresupuestoPanel = () => {
               isLoading={isLoading || accumulatedLoading}
               isError={isError || accumulatedError}
               incomeRealMode={incomeRealMode}
-              includeHonorarios={includeHonorarios}
               expandedProjects={expandedProjects}
               expandedRubros={expandedRubros}
               closedMonths={closedMonthKeys}
@@ -2241,11 +2245,7 @@ export const ErpPresupuestoPanel = () => {
                       }
                     >
                   >((acc, month) => {
-                    const rubroReal = getContableRealIngresos(
-                      project,
-                      month,
-                      includeHonorarios,
-                    );
+                    const rubroReal = getContableRealIngresos(project, month);
                     const projectReal = Number(
                       project.months[month]?.real_ingresos ?? 0,
                     );

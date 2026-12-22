@@ -30,11 +30,20 @@
 }
 
 .filters {
+  display: grid;
+  grid-template-columns: minmax(0, 160px) minmax(0, 220px);
   flex: 0 1 392px;
 }
 
 .filters [data-slot="form-item"] {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
+}
+
+.filters [data-slot="form-item"] > div {
+  min-width: 0;
 }
 
 .filters [data-slot="form-label"] {
@@ -43,9 +52,21 @@
 }
 
 .filters [data-slot="select-trigger"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   height: 36px;
   font-size: 13px;
   box-shadow: none;
+}
+
+.filters [data-slot="select-value"] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filters :global(.filter-field) {
@@ -400,6 +421,7 @@
 
 @media (max-width: 639px) {
   .filters {
+    grid-template-columns: minmax(0, 1fr);
     flex-basis: 100%;
   }
 

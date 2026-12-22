@@ -29,6 +29,17 @@ from app.models.proyecto import Proyecto
 from app.services.erp_sync_guard import protect_sync
 
 HONORARIOS_PROYECTO_CUENTA = "5.01.01.001"
+HONORARIOS_INGRESO_CUENTA = "4.01.02.002"
+
+
+def _validate_gestion_manual_income(session: Session, cuenta_id: int, value) -> None:
+    if Decimal(str(value or 0)) == 0:
+        return
+    cuenta = session.get(ErpCuenta, cuenta_id)
+    if cuenta is not None and cuenta.cod_cuenta == HONORARIOS_PROYECTO_CUENTA:
+        raise HTTPException(status_code=400, detail=(
+            f"La cuenta {HONORARIOS_PROYECTO_CUENTA} no admite ingresos manuales."
+        ))
 
 
 def _find_same_month_presupuesto(
@@ -90,6 +101,7 @@ def _validate_unique_presupuesto_month(
 
 class ErpPresupuestoCRUD(NestedCRUD):
     def create(self, session: Session, data: dict):
+        _validate_gestion_manual_income(session, int(data["erp_cuenta_id"]), data.get("real_ingreso"))
         fecha_value = data.get("fecha")
         fecha = date.fromisoformat(fecha_value) if isinstance(fecha_value, str) else fecha_value
         if isinstance(fecha, date):
@@ -116,6 +128,9 @@ class ErpPresupuestoCRUD(NestedCRUD):
         fecha = date.fromisoformat(fecha_value) if isinstance(fecha_value, str) else fecha_value
         proyecto_id = int(data.get("proyecto_id", current.proyecto_id))
         erp_cuenta_id = int(data.get("erp_cuenta_id", current.erp_cuenta_id))
+        _validate_gestion_manual_income(
+            session, erp_cuenta_id, data.get("real_ingreso", current.real_ingreso)
+        )
         if isinstance(fecha, date):
             _validate_unique_presupuesto_month(
                 session,
@@ -453,7 +468,7 @@ def get_erp_presupuesto_panel(
     proyecto_id: int | None = Query(None, description="Filtro opcional por proyecto"),
     incluir_honorarios: bool = Query(
         True,
-        description=f"Incluye la cuenta {HONORARIOS_PROYECTO_CUENTA} en el panel",
+        description=f"Incluye las cuentas {HONORARIOS_PROYECTO_CUENTA} y {HONORARIOS_INGRESO_CUENTA} en el panel",
     ),
     incluir_trabajos_terceros: bool = Query(
         True, description="Incluye las cuentas del concepto mo_terceros",
@@ -539,12 +554,14 @@ def get_erp_presupuesto_panel(
 
     for row in rows:
         month = _month_key(row.year, row.month)
+        if not incluir_honorarios and row.cuenta_codigo in (
+            HONORARIOS_PROYECTO_CUENTA, HONORARIOS_INGRESO_CUENTA
+        ):
+            continue
         if row.cuenta_codigo == HONORARIOS_PROYECTO_CUENTA:
             gestion_real_ingresos_by_project[row.proyecto_id][month] += (
                 _decimal_to_float(row.real_ingresos)
             )
-            if not incluir_honorarios:
-                continue
 
         project = projects.get(row.proyecto_id)
         if project is None:
@@ -786,6 +803,8 @@ def export_erp_presupuesto_panel_project(
         row[0].protection = Protection(locked=True)
         row[2].protection = Protection(locked=True)
         row[3].protection = Protection(locked=True)
+        if str(row[3].value).split(" - ")[0] == HONORARIOS_PROYECTO_CUENTA:
+            row[7].protection = Protection(locked=True)
         row[4].number_format = '#,##0.00'
         row[5].number_format = '$ #,##0.00'
         row[6].number_format = '$ #,##0.00'
@@ -1019,6 +1038,8 @@ def set_erp_presupuesto_panel_real_income(
     if cuenta is None or cuenta.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Cuenta ERP no encontrada")
 
+    _validate_gestion_manual_income(session, payload.erp_cuenta_id, payload.real_ingreso)
+
     rows = session.exec(
         select(ErpPresupuesto)
         .where(ErpPresupuesto.deleted_at.is_(None))
@@ -1190,6 +1211,8 @@ async def import_erp_presupuesto_panel_project(
         real_ingresos = _parse_excel_decimal(
             _real_ingresos_raw, row_number, "real_ingresos", errors
         )
+        if cuenta_codigo == HONORARIOS_PROYECTO_CUENTA and real_ingresos != 0:
+            errors.append(f"Fila {row_number}: la cuenta {cuenta_codigo} no admite ingresos manuales.")
         real_egresos = _parse_excel_decimal(
             _real_egresos_raw, row_number, "real_egresos", errors
         )

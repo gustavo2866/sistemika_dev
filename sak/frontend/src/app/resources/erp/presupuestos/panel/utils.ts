@@ -1,5 +1,7 @@
 import { fetchUtils } from "ra-core";
 
+import { GESTION_EGRESO_CUENTA } from "../model";
+
 import { apiUrl } from "@/lib/dataProvider";
 
 import type { MovimientoRequest, PanelCuenta, PanelProject, PanelRubro, MonthValues } from "./types";
@@ -316,6 +318,7 @@ export const buildBudgetIncomeRows = (
             obreros: Number(values.empleados ?? 0),
             ingreso_presupuesto: Number(values.ingresos ?? 0),
             ingreso_real: Number(values.real_ingresos ?? 0),
+            ingreso_real_editable: cuenta.cuenta_codigo !== GESTION_EGRESO_CUENTA,
             egreso_presupuesto: Number(values.egresos ?? 0),
             egreso_real: Number(values.real_egresos ?? 0),
           };

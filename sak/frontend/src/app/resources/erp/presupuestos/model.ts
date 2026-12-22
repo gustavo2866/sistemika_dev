@@ -2,6 +2,8 @@
 
 import { z } from "zod";
 
+export const GESTION_EGRESO_CUENTA = "5.01.01.001";
+
 const requiredId = z.preprocess(
   (value) => (value === "" || value === null ? undefined : value),
   z.coerce.number().int().positive(),
