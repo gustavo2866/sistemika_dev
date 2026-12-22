@@ -84,6 +84,7 @@ import {
 } from "@/app/resources/erp/libro-mayor";
 import { ErpLibroDiarioList } from "@/app/resources/erp/libro-diario";
 import { ErpLibroMayorPanel } from "@/app/resources/erp/libro-mayor/panel";
+import { ErpDashboard } from "@/app/resources/erp/dashboard/panel";
 import { ErpSincronizarPage } from "@/app/resources/erp/sincronizar";
 import { ErpRealesPanel } from "@/app/resources/erp/reales";
 import {
@@ -1305,6 +1306,7 @@ const AdminApp = () => {
         <Route path="/cashflow/admin/*" element={<CashFlowAdminPage />} />
         <Route path="/erp/setup/*" element={<ErpSetupPage />} />
         <Route path="/erp/admin/*" element={<ErpAdminPage />} />
+        <Route path="/erp/dashboard" element={<ErpDashboard />} />
         <Route path="/erp/libro-mayor/panel" element={<ErpLibroMayorPanel key="mayor" />} />
         <Route path="/erp/estado-patrimonial" element={<ErpLibroMayorPanel key="patrimonial" variant="patrimonial" />} />
         <Route path="/erp/estado-resultados" element={<ErpLibroMayorPanel key="resultados" variant="resultados" />} />

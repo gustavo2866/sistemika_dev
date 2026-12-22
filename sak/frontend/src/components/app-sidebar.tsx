@@ -581,6 +581,7 @@ export function AppSidebar() {
                       onClick={handleItemClick}
                     />
                   ))}
+                  <SidebarCustomMenuItem label="ERP Dashboard" to="/erp/dashboard" icon={TrendingUp} onClick={handleItemClick} />
                   <SidebarCustomMenuItem label="Panel Mayor" to="/erp/libro-mayor/panel" icon={LayoutGrid} onClick={handleItemClick} />
                   <SidebarCustomMenuItem label="ERP Balance" to="/erp/balance" icon={LayoutGrid} onClick={handleItemClick} />
                   <SidebarCustomMenuItem

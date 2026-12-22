@@ -30,6 +30,26 @@ erp_libro_mayor_router = create_generic_router(
 )
 
 
+@erp_libro_mayor_router.get('/salud-negocio')
+def get_salud_negocio(periodo: str | None = None, empresas: list[int] | None = Query(default=None),
+                      session: Session = Depends(get_session)):
+    from app.services.erp_business_health_service import get_business_health
+    try:
+        return get_business_health(session, period=periodo, company_ids=empresas)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@erp_libro_mayor_router.get('/salud-negocio/detalle')
+def get_salud_negocio_detalle(periodo: str, concepto: str, empresas: list[int] | None = Query(default=None),
+                              session: Session = Depends(get_session)):
+    from app.services.erp_business_health_service import get_business_health_detail
+    try:
+        return get_business_health_detail(session, period=periodo, base_key=concepto, company_ids=empresas)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @erp_libro_mayor_router.get('/panel-contable')
 def get_contable_panel(periodo: str | None = None, empresas: list[int] | None = Query(default=None),
                        session: Session = Depends(get_session)):

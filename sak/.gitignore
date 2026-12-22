@@ -38,6 +38,8 @@ yarn-error.log*
 !/backend/data/erp/ejemplo_diario_operativo.csv
 /backend/data/erp/actualizaciones/
 /backend/data/erp/sincronizacion/
+# Respaldos generados por las correcciones historicas de ICC.
+/backend/tmp/icc_historicos_*/
 uploads/
 temp/
 .pytest_cache/
